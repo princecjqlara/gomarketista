@@ -162,6 +162,51 @@ test('migration rebuilds access indexes without rotating customer links or destr
     set(ops, group, JSON.stringify([key]))
   }
 })
+test('non-object request bodies return a client error and unsupported methods are declined', async () => {
+  for (const path of ['', '?op=book']) {
+    for (const body of ['null', '[]', '"text"']) {
+      const r = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      })
+      assert.equal(r.status, 400)
+    }
+  }
+  assert.equal((await fetch(base, { method: 'PUT' })).status, 405)
+})
+test('opening an expired booking dispatches its reschedule notice just once without a scheduler', async () => {
+  const { key, page, token, owner } = await fixture()
+  await contactTransaction([key], (s) => {
+    const now = Date.now()
+    s.bookings.unshift({
+      id: id(),
+      lead: key,
+      page,
+      host: owner,
+      version: 1,
+      status: 'Pending',
+      start: now + 3600000,
+      deadline: now - 1,
+      cutoff: now - 1,
+      attempted: [owner],
+    })
+  })
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(base + '?op=book', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, action: 'view' }),
+    })
+    assert.equal(r.status, 200)
+    assert.equal((await r.json()).booking.status, 'Reschedule')
+  }
+  const data = await dashboard('head', page)
+  assert.deepEqual(
+    data.leads[0].messages.map((m) => [m.kind, m.delivery]),
+    [['reschedule', 'Local']],
+  )
+})
 test('invalid booking meters survive restart, ignore untrusted forwarding headers, expire and leave no raw IP', async (t) => {
   let clock = Date.now()
   t.mock.method(Date, 'now', () => clock)

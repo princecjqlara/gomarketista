@@ -1,7 +1,27 @@
 # Marketista feature audit
 
-**18 December 2026 · Local pilot review**  
-Scope covers 30 feature areas from the business walkthrough, architecture, client data plan and VEO inventory. Those reference documents remain in the workspace and are excluded from the application ZIP. No historical customer records, paid API traffic or live account changes were used.
+**25 December 2026 · Application and production review**
+
+The review covers the dashboard, access controls, Facebook intake, booking, billing, automation, storage and deployment. Local tests use synthetic contacts and mocked providers. Production checks used the Head sign-in, provider settings and database metadata. No test contacts, appointments or receipts were added to production.
+
+## Production findings
+
+| Priority | Finding | Operational impact |
+|---|---|---|
+| High | Three Pages are connected. The Meta app routes Page events to Messengerbook and GoMarketista has no verified Page subscriptions. | Live Messenger leads cannot be confirmed here. Changing the callback would affect other users of the Meta app. Approve a cutover or connect a dedicated app before subscribing and testing each Page. |
+| High | The last scheduler update was over an hour old. Neither pg_cron nor pg_net was installed on the operations database. | Background offer rotation, reminders and timed cleanup can stall. Settings now flags a delay over 110 seconds. See the [scheduler setup](README.md#schedule-reminders-and-follow-ups). |
+| High | Only the Head has a workspace account. | No staff can take bookings and no independent Team Leader can review Head receipts. Add verified accounts, assign Pages, then set working dates and meeting links. |
+| Medium | Receipt encryption is configured. Automatic image expiry is off. | Set a retention period before uploading receipts if automatic deletion is desired. Changing the setting only affects new submissions. |
+| Checked | One operations database and one contact shard responded. Their private schemas and tables had no usage or read grants for anonymous or authenticated API roles. No pending shard writes were found. | The server enforces workspace access. The private tables rely on database privileges and have row-level security disabled. Restore and failover remain untested in production. |
+
+## Corrections in this review
+
+- **Moving a Page** to a different team removes previous grants. Moving it back requires fresh assignments. The Head's member editor detects changes to Page grants made while the form was open. A stale suspension dialog cannot reverse a newer decision.
+- **Team Leaders with partial access** receive availability without personal meeting links, email, breaks or suspension reasons. Public booking responses stop returning a host's meeting link when that host loses Page access, including during a meeting.
+- **The Inbox** opens a manual lead on its destination Page. A newer message arriving during refresh keeps the current thread and draft in place. Pending sends disable the composer. An expired sign-in during a write returns to login.
+- **Expired offers** now trigger an immediate dispatch check when a customer opens their booking. Existing send permissions still apply to any resulting reschedule notice.
+- **Input validation** rejects invalid request shapes, fractional slot intervals and malformed calendar dates. Manual spend edits replace the Meta attribution. Package prices and ad budgets accept centavos.
+- **The test environment** now uses jsdom 29.1.1 and parse5 8.1.1, the patched release listed in the [GitHub advisory](https://github.com/advisories/GHSA-wp8c-jm64-5g84).
 
 ## Release decision
 
@@ -16,10 +36,13 @@ Scope covers 30 feature areas from the business walkthrough, architecture, clien
 
 ## Verification and reproducibility
 
-**Local results on Windows with Node 22.14.0**  
-ESLint reported zero errors and zero warnings. All 68 tests passed with none skipped. The npm advisory check reported zero known vulnerabilities. The previous clean install used the same lockfile and loaded Sharp on Windows. The demo returned HTTP 200 for the dashboard, booking page, an existing booking lookup and the workspace API. Direct requests for the operations database, environment file and server store returned 404.
+**Local results on Windows with Node 22.14.0**
 
-The production frontend build passed. Node reports experimental SQLite support on this version. Vite reports ignored `use client` directives in two Lucide React files while building the client application. npm flags the development dependencies ESLint 9 and whatwg-encoding as deprecated. Review ESLint and React plugin compatibility together when updating tooling.
+ESLint passed with zero warnings. All 86 tests passed with none skipped. The production Vite build succeeded. Both the full npm audit and the production dependency audit reported zero known vulnerabilities.
+
+The isolated demo returned HTTP 200 for the dashboard, booking page, configuration and workspace API with 60 synthetic contacts. Eight new regression cases cover Page changes, privacy, scheduling, invalid requests, spend and Inbox behavior.
+
+Node reports experimental SQLite support on this version. The local database tests are separate from the production PostgreSQL checks.
 
 - `npm.cmd ci` installs the pinned dependency tree. Stop any server using the same node_modules directory first.
 - `npm.cmd run lint` runs ESLint across the client, API, server, tests and shared code. Errors and warnings both fail the check.
@@ -101,10 +124,10 @@ These checks exercise correctness on one machine. They do not establish a produc
 |---|---|---|
 | Local launch and demo isolation | Tested | Local sample data, profile switching and two contact databases. Never publish the unauthenticated dev server. Demo intentionally has no real credentials. |
 | Multi-Page identity | Tested | Sender plus Page creates a distinct contact. Original Page handles the reply. Access follows team and Page. Each deployment supports one workspace. |
-| Page onboarding | Partial | Head can register a Page, edit team and hours and publish settings. Meta login, token refresh, subscriptions, permissions approval and actual sender-name lookup require separate work or configuration. |
+| Page onboarding | Partial | Head can authorize Facebook, select Pages, verify callback routing and subscribe to messages. App permissions, token renewal, real delivery and sender-name lookup require separate checks. |
 | Roles and account lifecycle | Partial | Head, Team Leader and Staff only. Verified email matching, grants and suspensions work. Supabase account creation, password recovery, refresh tokens and MFA are outside this app. |
 | Inbox and human takeover | Partial | Incoming text, staff sends, bot pause/resume, stop handling and demo customer messages. Incoming attachments go to human review in Facebook. No in-app media inbox or Human Agent sends. |
-| Pipeline | Partial | Derived stages, interest, owner, notes, lost reason and separate sales cycles with archived answers. No bulk tags or configurable stages. |
+| Pipeline | Partial | Page and source filtering, pagination in the browser, a deadline heatmap, payment dates, 30-day service and renewals. The server still returns all visible contacts. No bulk tags or configurable stages. |
 | Client profile and handoff | Partial | Stated answers, basic evidence references, estimated spend, inferred contact hours and appointment brief. No complete evidence inspector, per-field correction ledger, inline conflict merging or full planned qualification survey. |
 | Taglish response routing | Tested locally, external | Rules, Jev decisions and Luna replies with mocked provider outputs. Local fallback supports selected phrases. No live Taglish benchmark, native speaker sign-off or proven cost savings. |
 | Knowledge retrieval | Partial | Per-Page package catalog, keyword matching, optional embedding search and publication timestamp checks. No Drive ingestion, indexed vector database, approved revision history, reranker, citations or rollback UI. |
@@ -119,7 +142,7 @@ These checks exercise correctness on one machine. They do not establish a produc
 | Confirmation, RSVP and attendance | Tested | Customer link hides the host link until confirmation. Silence leaves the reservation intact. The host records attendance or a no-show with a grace period. Link clicks do not prove attendance. |
 | Reminders | Partial | Configurable offsets, suppression, deduplication and approved-template payload checks. Live template sends need customer consent and approved Page templates. No fallback SMS or email. |
 | Seven-day follow-up | Partial | Limits, quiet hours, opt-out, takeover, payment and booking checks. The normal window is 24 hours. Head can document a qualifying ad exception for up to seven days. Eligibility is not independently confirmed by the software. |
-| Fresh-only intake | Partial | Activation and recovery timestamps, two-minute freshness checks, duplicate guard and skipped overdue jobs. A webhook arriving after a scheduler gap over 110 seconds establishes a cutoff before accepting messages. Shorter outages and source-specific downtime remain difficult to distinguish. The first inquiry after a gap may be skipped. |
+| Fresh-only intake | Partial | Page activation, two-minute freshness checks and duplicate protection apply. After a scheduler gap over 110 seconds, incoming events have five seconds of transit allowance at the recovery boundary. Slower deliveries at recovery may still be dropped. |
 | Receipt submission and review | Partial | Scoped submission, independent review, duplicate checks, image normalization, authenticated encryption in hosted mode, optional post-review expiry and full reversal. Files remain in the operations database. No malware scanner, independent bank reconciliation, key migration utility or partial-refund ledger. |
 | Buyer path and money | Tested | Direct paid, booked before paid, preserved first confirmation, verified-only cash and full reversal. The client-level path uses the first verified payment and confirmation in that sale. The receipt table uses each sale's own path. No full order balances, invoices or deposit reconciliation. |
 | Ad metrics | Partial | Spend, first-inquiry cohorts, cost per lead, booked client and buyer, cash ROAS, first verified payment after recorded attendance, direct and booked conversions, open quiz stages and grouped lost reasons. Missing spend days suppress cost ratios. No time-to-conversion adjustment, creative-level experiments, profit after costs or automatic campaign changes. |

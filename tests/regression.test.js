@@ -348,6 +348,92 @@ test('changing Page team removes stale grants, budget visibility and write acces
     )
   }
 })
+test('moving a Page revokes grants even after moving back and hides a revoked host link', async (t) => {
+  const { s, l, now, head, leader, staff, p, update } = fixture()
+  let time = now
+  t.mock.method(Date, 'now', () => time)
+  const b = reserve(s, l, slots(s, l, now)[0], now)
+  decide(s, b, 'accept', now)
+  time = b.start
+  const view = () => publicBooking(s, { action: 'view', token: l.token })
+  assert.ok(view().booking.link)
+  const move = (team) =>
+    update(head, {
+      ...p,
+      team,
+      page: p.id,
+      action: 'settings',
+      reminders: '60',
+    })
+  await move('Another team')
+  assert.equal(view().booking.link, undefined)
+  await move('Sales')
+  for (const u of [staff, leader]) {
+    assert.equal(u.pages.includes(p.id), false)
+    assert.ok(u.pages.includes('p1'))
+    assert.equal(snapshot(s, u).leads.length, 0)
+  }
+})
+test('a partial manager sees availability without the private meeting link, email, breaks or suspension reason', () => {
+  const { s, leader, staff, head } = fixture()
+  leader.pages = ['p0']
+  staff.breaks = [{ date: '', start: '12:00', end: '13:00' }]
+  staff.suspended = 'Private details'
+  const visible = (u) => snapshot(s, u).users.find((v) => v.id === staff.id)
+  const v = visible(leader)
+  assert.deepEqual(v.pages, ['p0'])
+  assert.equal(v.hasLink, true)
+  assert.equal(v.link, undefined)
+  assert.equal(v.email, undefined)
+  assert.equal(v.breaks, undefined)
+  assert.equal(v.suspended, 'Suspended')
+  assert.equal(visible(head).email, staff.email)
+  assert.equal(visible(staff).link, staff.link)
+  leader.pages.push('p1')
+  assert.equal(visible(leader).link, staff.link)
+})
+test('a stale Head form cannot undo newer Page assignments', async () => {
+  const { staff, head, update } = fixture()
+  const form = {
+    ...staff,
+    action: 'member',
+    user: staff.id,
+    expectedPages: [...staff.pages],
+  }
+  staff.pages = ['p1']
+  await assert.rejects(update(head, form), { status: 409 })
+  assert.deepEqual(staff.pages, ['p1'])
+})
+test('checks calendar dates, whole-minute timing, spend attribution and late scheduler status', async (t) => {
+  const { s, p, head, now, update } = fixture()
+  t.mock.method(Date, 'now', () => now)
+  s.tick = now - 111000
+  assert.equal(snapshot(s, head).schedulerLate, true)
+  tick(s, now)
+  assert.equal(snapshot(s, head).schedulerLate, false)
+  const settings = { ...p, page: p.id, action: 'settings', reminders: '30' }
+  await assert.rejects(update(head, { ...settings, step: 10.1 }), {
+    status: 400,
+  })
+  await assert.rejects(update(head, { ...settings, open: ['09:00'] }), {
+    status: 400,
+  })
+  const spend = {
+    page: p.id,
+    action: 'spend',
+    ad: 'ad',
+    date: dateKey(now),
+    amount: '129.99',
+  }
+  await assert.rejects(
+    update(head, { ...spend, date: dateKey(now - day) + 'x' }),
+    { status: 400 },
+  )
+  s.spend = [{ ...spend, source: 'Meta', amount: 100 }]
+  await update(head, spend)
+  assert.equal(s.spend[0].source, 'Manual')
+  assert.equal(s.spend[0].amount, 129.99)
+})
 test('one visible landing prompts once, respects the window and yields to quiz progress', (t) => {
   const { s, l, now } = fixture()
   let clock = now

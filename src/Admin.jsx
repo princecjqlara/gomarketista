@@ -360,15 +360,23 @@ function PageGrants({ staff, pages }) {
 }
 export function TeamForm({ s, kind, which, save }) {
   const u = s.users.find((v) => v.id === which)
+  const [initial] = useState(u)
   const [team, setTeam] = useState(u?.team || s.pages[0]?.team || 'Sales')
   if (kind === 'assignPages') return <AssignPages {...{ s, which, save }} />
   if (which && !u) return <Empty>Team member no longer accessible</Empty>
+  if (kind === 'suspend' && !!u.suspended !== !!initial.suspended)
+    return <Empty>Account status changed. Reopen the member to continue.</Empty>
   if (kind === 'suspend')
     return (
       <Form
         saveLabel={u.suspended ? 'Restore' : 'Suspend'}
         onSave={(v) =>
-          save({ action: kind, user: which, expected: !!u.suspended, ...v })
+          save({
+            action: kind,
+            user: which,
+            expected: !!initial.suspended,
+            ...v,
+          })
         }
       >
         <p>
@@ -472,7 +480,13 @@ export function TeamForm({ s, kind, which, save }) {
   return (
     <Form
       onSave={(v, f) =>
-        save({ action: 'member', user: which, ...v, pages: f.getAll('pages') })
+        save({
+          action: 'member',
+          user: which,
+          expectedPages: initial?.pages,
+          ...v,
+          pages: f.getAll('pages'),
+        })
       }
     >
       <Field label="Full name" name="name" required defaultValue={u?.name} />

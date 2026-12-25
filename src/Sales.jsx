@@ -128,6 +128,10 @@ export function Sales({ s, open, run, selectedLead, select }) {
       (filter === 'All' || filter === l.mode),
   )
   const l = list.find((l) => l.id === selectedLead) || list[0]
+  // Keep the open thread pinned when polling brings in a newer conversation.
+  useEffect(() => {
+    if (l && l.id !== selectedLead) select(l.id)
+  }, [l, selectedLead, select])
   const unresolved = l?.messages.filter((m) => deliveryIssue(m)) || []
   const ref = useRef()
   useEffect(() => {
@@ -276,6 +280,7 @@ export function Sales({ s, open, run, selectedLead, select }) {
                 className="compose"
                 onSubmit={async (e) => {
                   e.preventDefault()
+                  if (busy) return
                   wait(true)
                   try {
                     await run({
@@ -316,6 +321,8 @@ export function Sales({ s, open, run, selectedLead, select }) {
                 <div className="row">
                   <input
                     required
+                    disabled={busy}
+                    maxLength={test ? 4000 : 600}
                     value={text}
                     onChange={(e) => type(e.target.value)}
                     placeholder={

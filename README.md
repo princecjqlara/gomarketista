@@ -116,6 +116,8 @@ Add `OPENROUTER_API_KEY` only after reviewing provider terms. Set approved packa
 
 ## Page delegation
 
+Moving a Page to another team removes the previous team's grants. Reassign the Page explicitly if you move it back. Open member forms again if someone else changes Page access while you are editing.
+
 1. As Head, use **Settings → Connect Facebook** or the manual setup above for each Facebook Page. Assign a team name and subscribe the Page to the webhook.
 2. In **Team → Add member**, choose **Team Leader (Manager)** and select one or more Pages from the same team. Add staff under that team. You can leave the staff Page list empty until the Team Leader assigns it.
 3. As Team Leader, use **Team → Assign Pages** to choose a staff member and grant or remove access to your Pages. Assignments outside your scope stay unchanged. Staff see their own assigned contacts on authorized Pages. A Page grant alone does not assign every contact to that staff member.

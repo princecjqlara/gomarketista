@@ -214,15 +214,24 @@ export default function App() {
     async (data) => {
       try {
         const page = currentPage.current
-        const r = await api('POST', data, '', page)
+        // A manual lead can be created on a different Page from the active filter.
+        const target = page && data.action === 'new' ? data.page : page
+        const r = await api('POST', data, '', target)
         if (page !== currentPage.current) {
           await refresh()
           return r
         }
         seq.current++
+        currentPage.current = target
+        filter(target)
         set(r.data)
         return r
       } catch (e) {
+        if (e.status === 401) {
+          seq.current++
+          set(null)
+          err(e.message)
+        }
         notify(e.message)
         throw e
       }

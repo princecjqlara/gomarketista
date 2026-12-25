@@ -292,6 +292,12 @@ export function Settings({ s, selected, open, ai, refresh }) {
         <>
           <Panel classes="person">
             <h3>System health</h3>
+            {s.schedulerLate && (
+              <div className="error" role="alert">
+                Scheduler overdue. Host offers, reminders and receipt cleanup
+                may be delayed. Check the one-minute job.
+              </div>
+            )}
             <span>
               {s.demo ? 'Local SQLite' : 'PostgreSQL'} · {s.shards} contact
               databases · Last scheduler check {short(s.tick)} {clock(s.tick)}
@@ -390,6 +396,7 @@ export function SettingsForm({ s, which, kind, save }) {
                   label={k === 'fee' ? 'Monthly fee (₱)' : 'Package name'}
                   value={item[k]}
                   type={k === 'fee' ? 'number' : 'text'}
+                  step={k === 'fee' ? '0.01' : undefined}
                   required
                   onChange={(e) =>
                     set(
@@ -459,6 +466,10 @@ export function SettingsForm({ s, which, kind, save }) {
         <Field name="name" label="Page name" required defaultValue={p.name} />
         <Field name="team" label="Team" defaultValue={p.team} required />
       </div>
+      <small>
+        Changing team removes this Page from the previous team's assignments and
+        can reassign future meetings.
+      </small>
       <label>
         <input type="checkbox" name="bot" defaultChecked={p.bot} /> Enable
         automated replies and sales follow-ups
@@ -479,6 +490,7 @@ export function SettingsForm({ s, which, kind, save }) {
             name={k}
             key={k}
             type={['open', 'close'].includes(k) ? 'time' : 'number'}
+            step={k === 'budget' ? '0.01' : undefined}
             required
             label={title}
             defaultValue={p[k]}

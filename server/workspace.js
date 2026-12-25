@@ -77,12 +77,24 @@ function pesos(x, min = 0) {
   return value
 }
 function hours(start, end) {
-  const valid = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
+  const valid = (t) =>
+    typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
   check(
     valid(start) && valid(end) && start < end,
     'Choose a valid start and end time.',
     400,
   )
+}
+const validDate = (value) =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(at(value)) &&
+  dateKey(at(value)) === value
+
+function whole(x, min, max) {
+  const n = num(x, min, max)
+  check(Number.isInteger(n), 'Use whole numbers for counts and times.', 400)
+  return n
 }
 export const access = (u, page) => u.role === 'Head' || u.pages.includes(page)
 const granted = (u, p) =>
@@ -169,17 +181,19 @@ export function snapshot(s, u, selected = '') {
           v.team === u.team &&
           v.pages.some((pid) => pages.some((p) => p.id === pid))),
     )
-    .map((v) =>
-      head || v.id === u.id
-        ? v
-        : {
-            ...v,
-            partialScope: v.pages.some(
-              (pid) => !pages.some((p) => p.id === pid),
-            ),
-            pages: v.pages.filter((pid) => pages.some((p) => p.id === pid)),
-          },
-    )
+    .map((v) => {
+      if (head || v.id === u.id) return v
+      const { email, link, breaks, suspended, ...member } = v
+      const visible = managedPages(s, u, v)
+      return {
+        ...member,
+        pages: visible,
+        partialScope: visible.length !== v.pages.length,
+        suspended: suspended ? 'Suspended' : '',
+        hasLink: !!link,
+        ...(manages(s, u, v) ? { link, breaks } : {}),
+      }
+    })
   const data = {
     me: u,
     facebookReady: head && facebookReady(),
@@ -225,6 +239,7 @@ export function snapshot(s, u, selected = '') {
     aiSpend: head ? s.aiSpend : {},
     health: head ? s.health : {},
     tick: s.tick,
+    schedulerLate: now - s.tick > 110000,
   }
   if (demo)
     data.profiles = s.users.map(({ id, name, role, suspended }) => ({
@@ -235,7 +250,7 @@ export function snapshot(s, u, selected = '') {
     }))
   return data
 }
-export function publicBooking(s, x) {
+export function publicBooking(s, x, onReoffer) {
   const now = Date.now()
   check(
     [
@@ -267,6 +282,7 @@ export function publicBooking(s, x) {
   if (x.action === 'view' && b?.status === 'Pending' && b.deadline <= now) {
     reoffer(s, b, now)
     b = current(s, l)
+    onReoffer?.(l.id)
   }
   if (recovered && x.action === 'book')
     check(
@@ -429,7 +445,11 @@ export function publicBooking(s, x) {
       status: b.status,
       rsvp: b.rsvp,
       version: b.version,
-      ...(b.status === 'Confirmed' && now < b.end && u && !u.suspended
+      ...(b.status === 'Confirmed' &&
+      now < b.end &&
+      u &&
+      !u.suspended &&
+      granted(u, p)
         ? { host: u.name, link: u.link }
         : {}),
     },
@@ -458,6 +478,7 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
             !t.suspended,
         ),
       )
+    check(x.ad == null || typeof x.ad === 'string', 'Check the ad source.', 400)
     lead.ad = x.ad?.trim().slice(0, 100) || ''
     lead.window = now
     s.leads.push(lead)
@@ -508,15 +529,7 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
     )
     if (x.paymentDue !== undefined && x.paymentDue !== (l.paymentDue || '')) {
       const due = x.paymentDue
-      check(
-        due === '' ||
-          (typeof due === 'string' &&
-            /^\d{4}-\d{2}-\d{2}$/.test(due) &&
-            Number.isFinite(at(due)) &&
-            dateKey(at(due)) === due),
-        'Enter a valid payment date.',
-        400,
-      )
+      check(due === '' || validDate(due), 'Enter a valid payment date.', 400)
       check(
         !paymentHold(s, l),
         'This sale already has a verified or pending payment.',
@@ -676,8 +689,8 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       optIn: !!x.optIn,
     })
     if (head) {
-      user.cap = num(x.cap, 1, 100)
-      user.quota = num(x.quota, 1, 100)
+      user.cap = whole(x.cap, 1, 100)
+      user.quota = whole(x.quota, 1, 100)
     }
     recheck(s)
   } else if (a === 'assignPages') {
@@ -713,6 +726,14 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
         user?.role !== 'Head' &&
         ['Team Leader', 'Staff'].includes(x.role),
     )
+    if (user && x.expectedPages !== undefined)
+      check(
+        Array.isArray(x.expectedPages) &&
+          x.expectedPages.length === user.pages.length &&
+          user.pages.every((key) => x.expectedPages.includes(key)),
+        'Page access changed. Reopen the member before saving.',
+        409,
+      )
     const email = str(x.email).toLowerCase()
     check(
       /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) &&
@@ -768,6 +789,7 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
     s.pages.push({ ...pageDefaults(key, str(x.name)), team: str(x.team) })
   } else if (a === 'settings') {
     check(head && p)
+    const previousTeam = p.team
     hours(x.open, x.close)
     check(typeof x.reminders === 'string', 'Enter reminder minutes.', 400)
     const reminders = [
@@ -786,14 +808,20 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       close: x.close,
       reminders,
       adWindow: !!x.adWindow,
-      step: num(x.step, 10, 120),
-      duration: num(x.duration, 10, 180),
-      buffer: num(x.buffer, 0, 90),
-      offerMinutes: num(x.offerMinutes, 1, 60),
-      leadHours: num(x.leadHours, 2, 144),
-      budget: num(x.budget, 0, 1e8),
-      target: num(x.target, 1, 1000),
+      step: whole(x.step, 10, 120),
+      duration: whole(x.duration, 10, 180),
+      buffer: whole(x.buffer, 0, 90),
+      offerMinutes: whole(x.offerMinutes, 1, 60),
+      leadHours: whole(x.leadHours, 2, 144),
+      budget: pesos(num(x.budget, 0, 1e8)),
+      target: whole(x.target, 1, 1000),
     })
+    // A move revokes previous team grants, including if the Page later returns.
+    if (previousTeam !== p.team)
+      for (const member of s.users) {
+        if (member.team !== p.team && member.pages.includes(p.id))
+          member.pages = member.pages.filter((key) => key !== p.id)
+      }
     recheck(s)
   } else if (a === 'knowledge') {
     check(head && p)
@@ -823,6 +851,7 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
     check(
       head &&
         p &&
+        validDate(x.date) &&
         x.date >= dateKey(s.created - (demo ? 7 * day : 0)) &&
         x.date <= dateKey(),
       'Use a date within tracking coverage.',
@@ -832,8 +861,11 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
     const old = s.spend.find(
       (z) => z.page === p.id && z.date === x.date && z.ad === ad,
     )
-    if (old) old.amount = pesos(x.amount)
-    else
+    if (old) {
+      old.amount = pesos(x.amount)
+      old.source = 'Manual'
+      old.updated = now
+    } else
       s.spend.push({
         id: id(),
         page: p.id,

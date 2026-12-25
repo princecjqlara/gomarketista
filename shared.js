@@ -101,7 +101,7 @@ export function available(u, d) {
     u.role !== 'Head' &&
     (u.role !== 'Team Leader' || u.optIn) &&
     u.days.includes(d) &&
-    !!u.link &&
+    !!(u.link || u.hasLink) &&
     !u.suspended
   )
 }

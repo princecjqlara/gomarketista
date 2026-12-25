@@ -316,6 +316,43 @@ test('Pipeline pages, searches, saves a due date and filters overdue contacts be
   await btn('Clear filters')
   assert.ok(screen.getByText('1–10 of 13'))
 })
+test('creating a lead on another Page opens the correct conversation and updates the filter', async () => {
+  render(createElement(App))
+  await btn('Pipeline')
+  change('Filter Facebook Page', 'p0')
+  await waitFor(() =>
+    assert.equal(screen.getByLabelText('Filter Facebook Page').value, 'p0'),
+  )
+  await btn('New lead')
+  change('Full name', 'Other Page conversation')
+  change('Facebook Page', 'p1')
+  await btn('Create lead')
+  await screen.findByRole('heading', { name: 'Other Page conversation' })
+  assert.equal(screen.getByLabelText('Filter Facebook Page').value, 'p1')
+})
+test('inbox refresh preserves the selected conversation and draft when a new lead appears', async () => {
+  const { document, Event } = dom.window
+  const { transaction, id } = await import('../server/store.js')
+  const { contact } = await import('../server/seed.js')
+  render(createElement(App))
+  fireEvent.click(await screen.findByTitle('Inbox'))
+  const thread = () => document.querySelector('.thread h3').textContent
+  const name = thread()
+  const reply = screen.getByPlaceholderText('Reply as staff…')
+  fireEvent.change(reply, { target: { value: 'Draft reply' } })
+  await transaction((s) =>
+    s.leads.push(
+      contact(id(), 'p0', 'New during refresh', Date.now() + 1000, id),
+    ),
+  )
+  fireEvent(document, new Event('visibilitychange'))
+  await screen.findByText('New during refresh')
+  assert.equal(thread(), name)
+  assert.equal(
+    screen.getByPlaceholderText('Reply as staff…').value,
+    'Draft reply',
+  )
+})
 test('Facebook tab shows incoming leads for the selected Page, newest first', async () => {
   const { webhook } = await import('../api/desk.js')
   const now = Date.now()

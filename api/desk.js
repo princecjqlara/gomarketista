@@ -59,6 +59,15 @@ async function body(req, limit = 3200000) {
   }
   return Buffer.concat(chunks)
 }
+async function requestObject(req, limit) {
+  const value = JSON.parse((await body(req, limit)).toString())
+  check(
+    value && typeof value === 'object' && !Array.isArray(value),
+    'Expected a JSON object.',
+    400,
+  )
+  return value
+}
 async function auth(req) {
   if (demo) return { id: req.headers['x-profile'] || 'head' }
   check(
@@ -386,6 +395,7 @@ export default async function desk(req, res) {
     res.end(JSON.stringify(v))
   }
   try {
+    check(['GET', 'POST'].includes(req.method), 'Method not allowed.', 405)
     const url = new URL(req.url, 'http://localhost'),
       q = url.searchParams,
       op = q.get('op')
@@ -459,7 +469,7 @@ export default async function desk(req, res) {
     if (op === 'book') {
       check(req.method === 'POST')
       meter = bookingMeter(source(req), Date.now())
-      const x = JSON.parse((await body(req, 10000)).toString())
+      const x = await requestObject(req, 10000)
       check(
         typeof x?.token === 'string' && /^[a-f0-9]{32}$/.test(x.token),
         'Invalid booking link.',
@@ -467,26 +477,27 @@ export default async function desk(req, res) {
       )
       const { result, lead } = await bookingTransaction(
         (s) => {
-          const result = publicBooking(s, x)
-          return {
-            result,
-            lead: s.bookings.find((b) => b.id === result.booking?.id)?.lead,
-          }
+          let lead
+          const result = publicBooking(s, x, (id) => {
+            lead = id
+          })
+          if (
+            ['book', 'cancel', 'withdraw'].includes(x.action) &&
+            !result.recovered
+          )
+            lead = s.bookings.find((b) => b.id === result.booking?.id)?.lead
+          return { result, lead }
         },
         x,
         meter,
       )
-      if (
-        ['book', 'cancel', 'withdraw'].includes(x.action) &&
-        !result.recovered
-      )
-        await dispatch(new Set([lead]))
+      if (lead) await dispatch(new Set([lead]))
       return send(result)
     }
     const a = await auth(req)
     if (op === 'facebook') {
       check(!demo && req.method === 'POST')
-      const x = JSON.parse((await body(req, 4096)).toString())
+      const x = await requestObject(req, 4096)
       return send(
         await facebookAction(req, res, x, (s) => {
           const actor = user(s, a)
@@ -498,7 +509,7 @@ export default async function desk(req, res) {
     const selected = q.get('page') || ''
     let extra = {}
     if (req.method === 'POST') {
-      const x = JSON.parse((await body(req)).toString())
+      const x = await requestObject(req)
       check(typeof x?.action === 'string', 'Invalid action.', 400)
       const newId = x.action === 'new' ? id() : undefined
       const select = (s) => {
