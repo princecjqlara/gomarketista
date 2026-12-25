@@ -38,6 +38,11 @@ import {
   tomorrow,
   MeetingRows,
 } from './ui.jsx'
+function leadSource(l) {
+  return [l.channel, l.adOrigin && l.ad ? 'Ad ' + l.ad : l.ad]
+    .filter(Boolean)
+    .join(' · ')
+}
 export function summary(l) {
   const { business, goal, ads, budget, concern, contactTime } = l.answers
   const match = budget
@@ -116,7 +121,8 @@ export function Sales({ s, open, run, selectedLead, select }) {
     [busy, wait] = useState(false)
   const list = s.leads.filter(
     (l) =>
-      (l.name + ' ' + l.ad + ' ' + Object.values(l.answers).join(' '))
+      [l.name, leadSource(l), page(s, l.page), ...Object.values(l.answers)]
+        .join(' ')
         .toLowerCase()
         .includes(q.toLowerCase()) &&
       (filter === 'All' || filter === l.mode),
@@ -365,7 +371,7 @@ export function Sales({ s, open, run, selectedLead, select }) {
               <div className="answers">
                 {Object.entries({
                   Host: member(s, l.owner),
-                  Source: l.ad || 'Unknown',
+                  Source: leadSource(l),
                   Interest: interest(l),
                   ...l.answers,
                 }).map(([k, v]) => (
@@ -442,6 +448,12 @@ export function LeadForms({
           go('Inbox', r.id)
         }}
       >
+        {!s.demo && (
+          <small>
+            This creates a manual lead. New Messenger conversations on
+            subscribed Pages appear automatically.
+          </small>
+        )}
         <Field label="Full name" name="name" required />
         <Field label="Facebook Page">
           <select name="page" value={pid} onChange={(e) => set(e.target.value)}>
@@ -505,7 +517,7 @@ export function LeadForms({
         <div>
           <h3>{l.name}</h3>
           <small>
-            {page(s, l.page)} · {l.ad || 'Unknown source'} · Sale {cycleOf(l)}
+            {page(s, l.page)} · {leadSource(l)} · Sale {cycleOf(l)}
           </small>
         </div>
       </div>
@@ -943,7 +955,7 @@ export function Meeting({ s, which, save, go }) {
         <br />
         Package interest · {interest(l)}
         <br />
-        Source · {l.ad || 'Unknown'}
+        Source · {leadSource(l)}
       </div>
       {b.status === 'Pending' && (
         <div className="hint">

@@ -4,7 +4,7 @@ import { api, Badge, Form, Field, Heading, Panel, Empty } from './ui.jsx'
 import { short, clock } from '../shared.js'
 const facebook = (action, options = {}) =>
   api('POST', { action, ...options }, 'facebook')
-function FacebookConnection({ s, refresh }) {
+function FacebookConnection({ s, refresh, routeCheck }) {
   const [status, setStatus] = useState(() =>
     new URLSearchParams(location.search).get('facebook'),
   )
@@ -12,6 +12,20 @@ function FacebookConnection({ s, refresh }) {
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
   const [team, setTeam] = useState('Sales')
+  const [route, setRoute] = useState(null)
+  useEffect(() => {
+    let active = true
+    facebook('routing')
+      .then((r) => {
+        if (active) setRoute(r)
+      })
+      .catch((e) => {
+        if (active) fail(e.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [routeCheck])
   useEffect(() => {
     if (status !== 'choose') return
     let active = true
@@ -60,10 +74,23 @@ function FacebookConnection({ s, refresh }) {
         </button>
       </div>
       <small>
-        Authorize the Pages you manage. Choose each Page here, then subscribe it
-        to messages. Connecting a Page leaves its existing team and booking
-        settings intact.
+        Connect each Page and subscribe to messages. The first Messenger message
+        creates a lead even when the bot is off.
       </small>
+      {route &&
+        (route.ready ? (
+          <small>
+            Meta routes Page messages to this workspace. Check each Page's
+            subscription below.
+          </small>
+        ) : (
+          <div role="alert" className="hint">
+            Messenger lead capture is paused. Check the Page callback and the
+            messages field in Meta. Changing the callback affects every Page
+            using this app.
+            <small style={{ overflowWrap: 'anywhere' }}>{route.url}</small>
+          </div>
+        ))}
       {status === 'cancelled' && <small>Facebook connection cancelled.</small>}
       {status === 'failed' && (
         <div className="error">
@@ -116,28 +143,41 @@ function FacebookConnection({ s, refresh }) {
     </Panel>
   )
 }
-function Subscribe({ page, refresh }) {
+function Subscribe({ page, refresh, recheck }) {
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
-  if (page.facebookSubscribed)
-    return <Badge tone="green">Subscribed to messages</Badge>
   return (
     <>
+      <small>
+        {page.lastMessengerAt
+          ? 'Last Messenger message · ' +
+            short(page.lastMessengerAt) +
+            ' ' +
+            clock(page.lastMessengerAt)
+          : 'No Messenger messages recorded yet'}
+      </small>
+      {page.facebookSubscribed && !error && (
+        <Badge tone="green">Subscribed to messages</Badge>
+      )}
       <button
         disabled={busy}
         onClick={async () => {
           wait(true)
           try {
             await facebook('subscribe', { page: page.id })
+            fail('')
             await refresh()
           } catch (e) {
             fail(e.message)
           } finally {
+            recheck()
             wait(false)
           }
         }}
       >
-        Subscribe to messages
+        {page.facebookSubscribed
+          ? 'Recheck subscription'
+          : 'Subscribe to messages'}
       </button>
       {error && (
         <small role="alert" className="bad">
@@ -148,6 +188,7 @@ function Subscribe({ page, refresh }) {
   )
 }
 export function Settings({ s, selected, open, ai, refresh }) {
+  const [routeCheck, setRouteCheck] = useState(0)
   const pages = s.pages.filter((p) => !selected || p.id === selected)
   return (
     <>
@@ -166,7 +207,9 @@ export function Settings({ s, selected, open, ai, refresh }) {
           </button>
         )}
       </Heading>
-      {!ai && s.facebookReady && <FacebookConnection s={s} refresh={refresh} />}
+      {!ai && s.facebookReady && (
+        <FacebookConnection s={s} refresh={refresh} routeCheck={routeCheck} />
+      )}
       <div className="cards">
         {pages.map((p) => (
           <Panel key={p.id} classes="person">
@@ -200,7 +243,11 @@ export function Settings({ s, selected, open, ai, refresh }) {
                   · {p.duration} min calls
                 </p>
                 {p.facebookConnected && (
-                  <Subscribe page={p} refresh={refresh} />
+                  <Subscribe
+                    page={p}
+                    refresh={refresh}
+                    recheck={() => setRouteCheck((n) => n + 1)}
+                  />
                 )}
                 {!s.demo && !p.connected && (
                   <small>

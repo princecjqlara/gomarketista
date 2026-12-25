@@ -166,6 +166,7 @@ test(
     assert.equal(updated.leads.length, 1)
     assert.equal(updated.leads[0].messages.at(-1).delivery, 'Sent')
     assert.equal(updated.leads[0].psid, undefined)
+    assert.equal(updated.leads[0].channel, 'Facebook Messenger')
     assert.equal(updated.receipts.ready, false)
     const token = updated.leads[0].token
     assert.ok(
@@ -271,7 +272,7 @@ test(
     assert.equal((await open(rekeyed.leads[0].token)).status, 200)
     await t.test(
       'Head OAuth binds the callback, protects Page tokens and checks the webhook before subscribing',
-      async () => {
+      async (t) => {
         const origin = base.replace('http:', 'https:').replace('/api/desk', '')
         Object.assign(process.env, {
           PUBLIC_URL: origin,
@@ -281,6 +282,7 @@ test(
         const priorFetch = globalThis.fetch
         let correctHook = false
         let subscribed = false
+        let confirmed = false
         globalThis.fetch = async (url, opts) => {
           const path = new URL(url).pathname
           if (path.endsWith('/oauth/access_token')) {
@@ -323,7 +325,14 @@ test(
             )
             if (opts.method === 'GET')
               return Response.json({
-                data: [{ id: '98765', subscribed_fields: ['feed'] }],
+                data: [
+                  {
+                    id: '98765',
+                    subscribed_fields: confirmed
+                      ? ['feed', 'messages']
+                      : ['feed'],
+                  },
+                ],
               })
             assert.equal(opts.body.get('subscribed_fields'), 'feed,messages')
             subscribed = true
@@ -402,6 +411,14 @@ test(
         })
         assert.equal((await request('connect', cookie, '999')).status, 403)
         assert.equal((await request('connect', cookie)).status, 200)
+        assert.equal(
+          (await request('routing', '', '207', 'restricted')).status,
+          403,
+        )
+        assert.deepEqual(await (await request('routing')).json(), {
+          url: origin + '/api/desk?op=webhook',
+          ready: false,
+        })
         const state = await staff()
         assert.equal(state.pages.find((p) => p.id === '207').connected, true)
         assert.ok(!JSON.stringify(state).includes('private-page-credential'))
@@ -413,8 +430,15 @@ test(
         assert.equal((await request('subscribe')).status, 409)
         assert.equal(subscribed, false)
         correctHook = true
-        assert.equal((await request('subscribe')).status, 200)
+        assert.equal((await (await request('routing')).json()).ready, true)
+        assert.equal((await request('subscribe')).status, 502)
         assert.ok(subscribed)
+        assert.equal(
+          (await staff()).pages.find((p) => p.id === '207').facebookSubscribed,
+          false,
+        )
+        confirmed = true
+        assert.equal((await request('subscribe')).status, 200)
         assert.equal(
           (await staff()).pages.find((p) => p.id === '207').facebookSubscribed,
           true,
@@ -422,6 +446,85 @@ test(
         assert.match(
           (await request('finish', cookie)).headers.get('set-cookie'),
           /Max-Age=0/,
+        )
+        await t.test(
+          'first live Page message after a scheduler gap creates one lead with the bot off',
+          async () => {
+            const now = Date.now()
+            await store.transaction((s) => {
+              s.tick = now - 180000
+              s.pages.find((p) => p.id === '207').activeSince = now - 60000
+            })
+            const event = {
+              recipient: { id: '207' },
+              sender: { id: 'sender-1' },
+              timestamp: now - 1000,
+              message: {
+                mid: 'first',
+                text: 'Hello',
+                referral: { source: 'ADS', ad_id: '876' },
+              },
+            }
+            const raw = JSON.stringify({
+              object: 'page',
+              entry: [
+                {
+                  id: '207',
+                  messaging: [
+                    {
+                      ...event,
+                      message: { ...event.message, is_echo: true },
+                      sender: { id: 'echo' },
+                    },
+                    {
+                      ...event,
+                      recipient: { id: '101' },
+                      sender: { id: 'wrong' },
+                    },
+                    event,
+                  ],
+                },
+              ],
+            })
+            for (let i = 0; i < 2; i++) {
+              const result = await originalFetch(base + '?op=webhook', {
+                method: 'POST',
+                body: raw,
+                headers: {
+                  'x-hub-signature-256':
+                    'sha256=' +
+                    createHmac('sha256', 'test-secret')
+                      .update(raw)
+                      .digest('hex'),
+                },
+              })
+              assert.equal(result.status, 200)
+            }
+            const data = await staff()
+            const leads = data.leads.filter((l) => l.page === '207')
+            assert.equal(leads.length, 1)
+            assert.equal(leads[0].messages.length, 1)
+            assert.equal(leads[0].channel, 'Facebook Messenger')
+            assert.equal(leads[0].ad, '876')
+            assert.equal(leads[0].adOrigin, true)
+            assert.equal(leads[0].psid, undefined)
+            assert.equal(
+              data.pages.find((p) => p.id === '207').lastMessengerAt,
+              event.timestamp,
+            )
+            assert.equal(sends.length, 2)
+            const manual = await staff({
+              action: 'new',
+              page: '207',
+              name: 'Manual test',
+              ad: '876',
+              channel: 'Facebook Messenger',
+            })
+            assert.equal(
+              manual.leads.find((l) => l.name === 'Manual test').channel,
+              'Manual',
+            )
+          },
         )
       },
     )

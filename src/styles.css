@@ -1093,6 +1093,10 @@ textarea {
   color: #222741;
   font-size: 13.5px;
 }
+.pipe-contact .pipe-facebook {
+  color: #2359b6;
+  font-size: 11px;
+}
 .pipe-row small {
   font-weight: 430;
   color: #686f87;

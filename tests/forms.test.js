@@ -316,3 +316,31 @@ test('Pipeline pages, searches, saves a due date and filters overdue contacts be
   await btn('Clear filters')
   assert.ok(screen.getByText('1–10 of 13'))
 })
+test('Facebook tab shows incoming leads for the selected Page, newest first', async () => {
+  const { webhook } = await import('../api/desk.js')
+  const now = Date.now()
+  const message = (id, timestamp) => ({
+    sender: { id },
+    recipient: { id: 'p0' },
+    timestamp,
+    message: { mid: 'mid-' + id, text: 'Hello' },
+  })
+  const payload = {
+    entry: [
+      { id: 'p0', messaging: [message('1001', now), message('1002', now + 1)] },
+    ],
+  }
+  await webhook(payload, now)
+  await webhook(payload, now)
+  render(createElement(App))
+  await btn('Pipeline')
+  change('Filter Facebook Page', 'p0')
+  await btn('Facebook 2')
+  assert.ok(screen.getByText('1–2 of 2'))
+  assert.deepEqual(
+    screen.getAllByText(/^Messenger • /).map((v) => v.textContent),
+    ['Messenger • 1002', 'Messenger • 1001'],
+  )
+  fireEvent.click(screen.getByText('Messenger • 1002'))
+  assert.ok(within(screen.getByRole('dialog')).getByText(/Facebook Messenger/))
+})

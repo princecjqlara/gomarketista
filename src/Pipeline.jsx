@@ -156,6 +156,7 @@ export default function Pipeline({ s, rows, open }) {
       (!q ||
         [
           l.name,
+          l.channel,
           l.ad,
           page(s, l.page),
           member(s, l.owner),
@@ -167,6 +168,7 @@ export default function Pipeline({ s, rows, open }) {
   )
   const tabs = {
     All: matches,
+    Facebook: matches.filter((r) => r.l.channel === 'Facebook Messenger'),
     Clients: matches.filter((r) => r.status.stage),
     Renewals: matches.filter((r) => r.status.dueSoon && !r.status.needsStart),
     Unpaid: matches.filter((r) => r.unpaid),
@@ -179,6 +181,7 @@ export default function Pipeline({ s, rows, open }) {
     .map((row) => ({ row, due: priority(row, view) }))
     .sort(
       (a, b) =>
+        (view === 'Facebook' ? b.row.l.created - a.row.l.created : 0) ||
         (a.due?.bucket ?? 5) - (b.due?.bucket ?? 5) ||
         (a.due?.time ?? 0) - (b.due?.time ?? 0) ||
         b.row.l.last - a.row.l.last ||
@@ -193,7 +196,11 @@ export default function Pipeline({ s, rows, open }) {
     <>
       <Heading
         title="Pipeline"
-        sub="Earliest deadlines first · Open a row to manage the sale"
+        sub={
+          view === 'Facebook'
+            ? 'Facebook Messenger · Newest leads first'
+            : 'Earliest deadlines first · Open a row to manage the sale'
+        }
       >
         <div className="search">
           <Search size={16} />
@@ -279,6 +286,12 @@ export default function Pipeline({ s, rows, open }) {
                     <span>
                       <b>{l.name}</b>
                       <small>{page(s, l.page)}</small>
+                      {l.channel === 'Facebook Messenger' && (
+                        <small className="pipe-facebook">
+                          Facebook {l.adOrigin ? 'ad' : 'Messenger'} ·{' '}
+                          {short(l.created)}
+                        </small>
+                      )}
                     </span>
                   </span>
                   <Badge>{row.stage}</Badge>
@@ -303,9 +316,11 @@ export default function Pipeline({ s, rows, open }) {
           </>
         ) : (
           <Empty>
-            {rows.length
-              ? 'No contacts match these filters.'
-              : 'Add a lead to start your pipeline.'}
+            {view === 'Facebook' && !stage && !q
+              ? 'New conversations from subscribed Facebook Pages appear here automatically.'
+              : rows.length
+                ? 'No contacts match these filters.'
+                : 'New Messenger conversations on subscribed Pages appear here. You can also add a lead manually.'}
             {!!rows.length && (
               <button
                 className="link"

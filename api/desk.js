@@ -262,7 +262,9 @@ export async function webhook(payload, now = Date.now()) {
         )
           continue
         const key = hash(JSON.stringify([p.id, psid]))
-        const stale = t < Math.max(s.resume || 0, now - 2 * minute)
+        // Meta timestamps the message before HTTP delivery. Allow a small
+        // transit window at recovery without moving the outbound cutoff.
+        const stale = t < Math.max((s.resume || 0) - 5000, now - 2 * minute)
         const stop = optOut(m.text || '')
         if (!stale || stop)
           valid.push({ p, key, m, psid, t, item, stale, stop })
@@ -297,6 +299,7 @@ export async function webhook(payload, now = Date.now()) {
           s.leads.unshift(l)
         }
         if (l.messages.some((x) => x.ref === m.mid)) continue
+        p.lastMessengerAt = Math.max(p.lastMessengerAt || 0, t)
         if (!m.text && l.mode !== 'Stopped') l.mode = 'Human'
         const ctx = inbound(
           s,

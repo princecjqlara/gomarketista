@@ -194,19 +194,25 @@ async function pages(token) {
   check(false, 'Select fewer Pages in the Facebook access dialog.', 400)
 }
 
-async function subscribe(pid, token) {
+async function messageRoute() {
   const appToken = env.META_APP_ID + '|' + env.META_APP_SECRET
   const subscriptions = await graph(
     env.META_APP_ID + '/subscriptions',
     appToken,
   )
   const hook = subscriptions.data?.find((h) => h.object === 'page' && h.active)
-  check(
-    hook?.callback_url === origin() + '/api/desk?op=webhook' &&
-      hook.fields?.some((f) => f.name === 'messages'),
-    'Page saved. Set the Meta Page webhook to this workspace with the messages field, then retry subscription.',
-    409,
-  )
+  const url = origin() + '/api/desk?op=webhook'
+  return {
+    url,
+    ready: !!(
+      env.META_VERIFY_TOKEN &&
+      hook?.callback_url === url &&
+      hook.fields?.some((f) => f.name === 'messages')
+    ),
+  }
+}
+
+async function pageFields(pid, token) {
   const existing = await graph(
     pid + '/subscribed_apps?fields=id,subscribed_fields&limit=100',
     token,
@@ -217,12 +223,33 @@ async function subscribe(pid, token) {
     502,
   )
   const app = existing.data.find((item) => item.id === env.META_APP_ID)
-  const fields = app?.subscribed_fields || []
+  check(
+    !app || Array.isArray(app.subscribed_fields),
+    'Could not verify existing Page fields.',
+    502,
+  )
+  return app?.subscribed_fields || []
+}
+
+async function subscribe(pid, token) {
+  check(
+    (await messageRoute()).ready,
+    'Page saved. Set the Meta Page webhook to this workspace with the messages field, then retry subscription.',
+    409,
+  )
+  const fields = await pageFields(pid, token)
   if (!fields.includes('messages')) {
     const result = await graph(pid + '/subscribed_apps', token, {
       subscribed_fields: [...fields, 'messages'].join(','),
     })
     check(result.success, 'Facebook could not subscribe the Page.', 502)
+    const saved = await pageFields(pid, token)
+    check(
+      saved.includes('messages') &&
+        fields.every((field) => saved.includes(field)),
+      'Facebook has not confirmed the Page subscription. Check again shortly.',
+      502,
+    )
   }
 }
 
@@ -255,6 +282,7 @@ export async function facebookAction(req, res, x, head) {
     return { url: url.href }
   }
   await contactTransaction([], (s) => head(s))
+  if (x.action === 'routing') return messageRoute()
   if (x.action === 'finish') {
     session.set(null)
     return { ok: true }

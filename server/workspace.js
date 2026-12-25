@@ -143,6 +143,7 @@ export function snapshot(s, u, selected = '') {
     .sort((a, b) => b.last - a.last)
     .map(({ psid, retry, ...l }) => ({
       ...l,
+      channel: psid ? 'Facebook Messenger' : demo ? 'Demo' : 'Manual',
       token: bookingToken(l),
       waitlist:
         l.waitlist?.until > now
@@ -152,9 +153,9 @@ export function snapshot(s, u, selected = '') {
   const ids = new Set(leads.map((l) => l.id))
   const pages = s.pages
     .filter((p) => granted(u, p))
-    .map(({ embeddings, budget, knowledge, ...p }) => ({
+    .map(({ embeddings, budget, knowledge, lastMessengerAt, ...p }) => ({
       ...p,
-      ...(head ? { budget, knowledge } : {}),
+      ...(head ? { budget, knowledge, lastMessengerAt } : {}),
       connected: !demo && !!(p.facebookConnected || env['PAGE_TOKEN_' + p.id]),
       indexed: embeddings?.length || 0,
     }))
