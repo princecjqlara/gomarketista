@@ -239,7 +239,7 @@ export function Heading({ title, sub, children }) {
 }
 export const api = async (method, data, op = '', page = '') => {
   const headers = { 'Content-Type': 'application/json' }
-  if (!op) {
+  if (!op || op === 'facebook') {
     headers['x-profile'] = sessionStorage.profile || 'head'
     if (sessionStorage.auth)
       headers.authorization = 'Bearer ' + sessionStorage.auth

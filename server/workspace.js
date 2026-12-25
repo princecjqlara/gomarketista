@@ -1,4 +1,5 @@
 import { check, demo, id, bookingToken, retryDigest } from './store.js'
+import { facebookReady } from './facebook.js'
 import {
   receiptSettings,
   prepareImage,
@@ -154,7 +155,7 @@ export function snapshot(s, u, selected = '') {
     .map(({ embeddings, budget, knowledge, ...p }) => ({
       ...p,
       ...(head ? { budget, knowledge } : {}),
-      connected: !demo && !!env['PAGE_TOKEN_' + p.id],
+      connected: !demo && !!(p.facebookConnected || env['PAGE_TOKEN_' + p.id]),
       indexed: embeddings?.length || 0,
     }))
   const openings = tomorrowCoverage(s, pages)
@@ -180,6 +181,7 @@ export function snapshot(s, u, selected = '') {
     )
   const data = {
     me: u,
+    facebookReady: head && facebookReady(),
     // Only names and in-scope grants are needed to assign previously unlisted staff.
     assignable: s.users
       .filter((v) => canAssign(s, u, v))

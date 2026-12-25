@@ -36,6 +36,11 @@ import {
 } from '../server/assistant.js'
 import { tick, allowed, current, pageOf } from '../server/engine.js'
 import { utility, syncSpend } from '../server/meta.js'
+import {
+  facebookAction,
+  facebookCallback,
+  pageToken,
+} from '../server/facebook.js'
 import { active, minute } from '../shared.js'
 const env = process.env
 const eq = (a, b) =>
@@ -95,7 +100,7 @@ async function dispatch(only) {
           if (
             !l.psid ||
             env.ENABLE_SENDS !== 'true' ||
-            !env['PAGE_TOKEN_' + l.page] ||
+            !(env['PAGE_TOKEN_' + l.page] || pageOf(s, l)?.facebookConnected) ||
             !env.PUBLIC_URL?.startsWith('https://')
           ) {
             m.delivery = 'Not connected'
@@ -125,7 +130,7 @@ async function dispatch(only) {
             cost: 0,
           }))
         : null
-      const job = await contactTransaction([j.lead], (s) => {
+      const job = await contactTransaction([j.lead], async (s, db) => {
         const l = s.leads.find((l) => l.id === j.lead),
           m = l.messages.find((m) => m.id === j.mid)
         if (result)
@@ -142,8 +147,14 @@ async function dispatch(only) {
           }
           return
         }
+        const token = await pageToken(db, pageOf(s, l))
+        if (!token) {
+          m.delivery = 'Not connected'
+          return
+        }
         if (m.utility)
           return {
+            token,
             page: l.page,
             body: {
               recipient: { id: l.psid },
@@ -173,6 +184,7 @@ async function dispatch(only) {
             }
           : { text: m.text }
         return {
+          token,
           page: l.page,
           body: {
             recipient: { id: l.psid },
@@ -197,7 +209,7 @@ async function dispatch(only) {
             signal: AbortSignal.timeout(8000),
             headers: {
               'Content-Type': 'application/json',
-              authorization: 'Bearer ' + env['PAGE_TOKEN_' + job.page],
+              authorization: 'Bearer ' + job.token,
             },
             body: JSON.stringify(job.body),
           },
@@ -390,6 +402,7 @@ export default async function desk(req, res) {
         url: env.SUPABASE_URL,
         key: env.SUPABASE_ANON_KEY,
       })
+    if (op === 'facebookCallback') return await facebookCallback(req, res, q)
     if (op === 'tick') {
       check(
         !demo &&
@@ -468,6 +481,17 @@ export default async function desk(req, res) {
       return send(result)
     }
     const a = await auth(req)
+    if (op === 'facebook') {
+      check(!demo && req.method === 'POST')
+      const x = JSON.parse((await body(req, 4096)).toString())
+      return send(
+        await facebookAction(req, res, x, (s) => {
+          const actor = user(s, a)
+          check(actor.role === 'Head')
+          return actor
+        }),
+      )
+    }
     const selected = q.get('page') || ''
     let extra = {}
     if (req.method === 'POST') {

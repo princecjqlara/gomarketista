@@ -269,5 +269,161 @@ test(
     process.env.CONTACT_DATABASE_URLS = urls.slice(1).join('|')
     assert.deepEqual((await staff()).shardCounts, [1, 1])
     assert.equal((await open(rekeyed.leads[0].token)).status, 200)
+    await t.test(
+      'Head OAuth binds the callback, protects Page tokens and checks the webhook before subscribing',
+      async () => {
+        const origin = base.replace('http:', 'https:').replace('/api/desk', '')
+        Object.assign(process.env, {
+          PUBLIC_URL: origin,
+          META_APP_ID: '98765',
+          META_TOKEN_KEY: 'ab'.repeat(32),
+        })
+        const priorFetch = globalThis.fetch
+        let correctHook = false
+        let subscribed = false
+        globalThis.fetch = async (url, opts) => {
+          const path = new URL(url).pathname
+          if (path.endsWith('/oauth/access_token')) {
+            assert.equal(opts.body.get('client_secret'), 'test-secret')
+            return Response.json({
+              access_token: opts.body.has('code')
+                ? 'short-session'
+                : 'long-session',
+            })
+          }
+          if (path.endsWith('/me/accounts')) {
+            assert.equal(opts.headers.authorization, 'Bearer long-session')
+            return Response.json({
+              data: [
+                {
+                  id: '207',
+                  name: 'New Page',
+                  access_token: 'private-page-credential',
+                },
+              ],
+            })
+          }
+          if (path.endsWith('/98765/subscriptions'))
+            return Response.json({
+              data: [
+                {
+                  object: 'page',
+                  active: true,
+                  callback_url: correctHook
+                    ? origin + '/api/desk?op=webhook'
+                    : 'https://other.invalid/',
+                  fields: [{ name: 'messages' }],
+                },
+              ],
+            })
+          if (path.endsWith('/207/subscribed_apps')) {
+            assert.equal(
+              opts.headers.authorization,
+              'Bearer private-page-credential',
+            )
+            if (opts.method === 'GET')
+              return Response.json({
+                data: [{ id: '98765', subscribed_fields: ['feed'] }],
+              })
+            assert.equal(opts.body.get('subscribed_fields'), 'feed,messages')
+            subscribed = true
+            return Response.json({ success: true })
+          }
+          if (
+            path === '/auth/v1/user' &&
+            opts.headers.authorization === 'Bearer restricted'
+          )
+            return Response.json({
+              email: 'member@example.test',
+              email_confirmed_at: 'verified',
+            })
+          return priorFetch(url, opts)
+        }
+        await staff({
+          action: 'member',
+          name: 'Member',
+          team: 'Pilot',
+          email: 'member@example.test',
+          role: 'Staff',
+          pages: ['101'],
+        })
+        const request = (
+          action,
+          cookie = '',
+          page = '207',
+          bearer = 'verified',
+        ) =>
+          originalFetch(base + '?op=facebook', {
+            method: 'POST',
+            headers: {
+              cookie,
+              authorization: 'Bearer ' + bearer,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ action, page, team: 'Sales' }),
+          })
+        assert.equal(
+          (await request('start', '', '207', 'restricted')).status,
+          403,
+        )
+        const started = await request('start')
+        assert.equal(started.status, 200)
+        const nonce = started.headers.get('set-cookie').split(';')[0]
+        const login = new URL((await started.json()).url)
+        assert.equal(
+          login.searchParams.get('redirect_uri'),
+          origin + '/api/desk?op=facebookCallback',
+        )
+        const callback = (state) =>
+          originalFetch(
+            base + '?op=facebookCallback&code=example&state=' + state,
+            { headers: { cookie: nonce }, redirect: 'manual' },
+          )
+        assert.equal((await callback('bad')).status, 403)
+        const result = await callback(login.searchParams.get('state'))
+        assert.equal(
+          result.headers.get('location'),
+          origin + '/?facebook=choose',
+        )
+        assert.equal(
+          (await callback(login.searchParams.get('state'))).status,
+          403,
+        )
+        const header = result.headers.get('set-cookie')
+        assert.match(header, /HttpOnly; Secure; SameSite=Lax/)
+        assert.ok(!header.includes('long-session'))
+        const cookie = header.split(';')[0]
+        assert.equal(
+          (await request('list', cookie, '207', 'different')).status,
+          403,
+        )
+        assert.deepEqual(await (await request('list', cookie)).json(), {
+          pages: [{ id: '207', name: 'New Page' }],
+        })
+        assert.equal((await request('connect', cookie, '999')).status, 403)
+        assert.equal((await request('connect', cookie)).status, 200)
+        const state = await staff()
+        assert.equal(state.pages.find((p) => p.id === '207').connected, true)
+        assert.ok(!JSON.stringify(state).includes('private-page-credential'))
+        const records = await dbs[0].query(
+          "select v from marketista_private.operations where k='facebook:page:207'",
+        )
+        assert.equal(records.rows.length, 1)
+        assert.ok(!records.rows[0].v.includes('private-page-credential'))
+        assert.equal((await request('subscribe')).status, 409)
+        assert.equal(subscribed, false)
+        correctHook = true
+        assert.equal((await request('subscribe')).status, 200)
+        assert.ok(subscribed)
+        assert.equal(
+          (await staff()).pages.find((p) => p.id === '207').facebookSubscribed,
+          true,
+        )
+        assert.match(
+          (await request('finish', cookie)).headers.get('set-cookie'),
+          /Max-Age=0/,
+        )
+      },
+    )
   },
 )

@@ -1,8 +1,153 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { Badge, Form, Field, Heading, Panel, Empty } from './ui.jsx'
+import { api, Badge, Form, Field, Heading, Panel, Empty } from './ui.jsx'
 import { short, clock } from '../shared.js'
-export function Settings({ s, selected, open, ai }) {
+const facebook = (action, options = {}) =>
+  api('POST', { action, ...options }, 'facebook')
+function FacebookConnection({ s, refresh }) {
+  const [status, setStatus] = useState(() =>
+    new URLSearchParams(location.search).get('facebook'),
+  )
+  const [choices, setChoices] = useState(null)
+  const [error, fail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [team, setTeam] = useState('Sales')
+  useEffect(() => {
+    if (status !== 'choose') return
+    let active = true
+    facebook('list')
+      .then((r) => {
+        if (active) setChoices(r.pages)
+      })
+      .catch((e) => {
+        if (active) fail(e.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [status])
+  async function request(action, page) {
+    setBusy(true)
+    fail('')
+    try {
+      const result = await facebook(action, { page, team })
+      if (action === 'start') return location.assign(result.url)
+      if (action === 'finish') {
+        window.history.replaceState(null, '', '/')
+        setStatus(null)
+        setChoices(null)
+      }
+      if (action === 'connect') {
+        setChoices((rows) => rows.filter((p) => p.id !== page))
+        await refresh('')
+      }
+    } catch (err) {
+      fail(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel classes="person">
+      <div className="row between wrap">
+        <h3>Facebook Messenger</h3>
+        <button
+          disabled={busy}
+          className="soft"
+          onClick={() => request('start')}
+        >
+          Connect Facebook
+        </button>
+      </div>
+      <small>
+        Authorize the Pages you manage. Choose each Page here, then subscribe it
+        to messages. Connecting a Page leaves its existing team and booking
+        settings intact.
+      </small>
+      {status === 'cancelled' && <small>Facebook connection cancelled.</small>}
+      {status === 'failed' && (
+        <div className="error">
+          Facebook authorization failed. Check the app and redirect URL, then
+          reconnect.
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="error">
+          {error}
+        </div>
+      )}
+      {status === 'choose' && (
+        <>
+          {!choices && !error && <small>Loading your Facebook Pages…</small>}
+          {choices?.length === 0 && (
+            <small>
+              No more Pages to add. Reconnect to change your Facebook selection.
+            </small>
+          )}
+          {!!choices?.length && (
+            <Field
+              label="Team for new Pages"
+              maxLength={100}
+              value={team}
+              onChange={(e) => setTeam(e.target.value)}
+            />
+          )}
+          {choices?.map((p) => (
+            <div key={p.id} className="row between wrap">
+              <div>
+                <b>{p.name}</b>
+                <small>Page ID {p.id}</small>
+              </div>
+              <button
+                disabled={busy || !team.trim()}
+                onClick={() => request('connect', p.id)}
+              >
+                {s.pages.some((v) => v.id === p.id)
+                  ? 'Reconnect Page'
+                  : 'Connect Page'}
+              </button>
+            </div>
+          ))}
+          <button disabled={busy} onClick={() => request('finish')}>
+            Finish selection
+          </button>
+        </>
+      )}
+    </Panel>
+  )
+}
+function Subscribe({ page, refresh }) {
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  if (page.facebookSubscribed)
+    return <Badge tone="green">Subscribed to messages</Badge>
+  return (
+    <>
+      <button
+        disabled={busy}
+        onClick={async () => {
+          wait(true)
+          try {
+            await facebook('subscribe', { page: page.id })
+            await refresh()
+          } catch (e) {
+            fail(e.message)
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        Subscribe to messages
+      </button>
+      {error && (
+        <small role="alert" className="bad">
+          {error}
+        </small>
+      )}
+    </>
+  )
+}
+export function Settings({ s, selected, open, ai, refresh }) {
   const pages = s.pages.filter((p) => !selected || p.id === selected)
   return (
     <>
@@ -21,6 +166,7 @@ export function Settings({ s, selected, open, ai }) {
           </button>
         )}
       </Heading>
+      {!ai && s.facebookReady && <FacebookConnection s={s} refresh={refresh} />}
       <div className="cards">
         {pages.map((p) => (
           <Panel key={p.id} classes="person">
@@ -53,10 +199,13 @@ export function Settings({ s, selected, open, ai }) {
                       : 'Token missing'}{' '}
                   · {p.duration} min calls
                 </p>
+                {p.facebookConnected && (
+                  <Subscribe page={p} refresh={refresh} />
+                )}
                 {!s.demo && !p.connected && (
                   <small>
-                    Set PAGE_TOKEN_{p.id} in the server environment and
-                    subscribe this Page to the app webhook.
+                    Connect Facebook or set PAGE_TOKEN_{p.id} in the server
+                    environment and subscribe this Page to the app webhook.
                   </small>
                 )}
                 <small>
@@ -166,8 +315,8 @@ export function SettingsForm({ s, which, kind, save }) {
         <Field name="team" label="Team name" defaultValue="Sales" required />
         <small>
           Use the numeric Page ID. In Team, assign this Page to a Team Leader in
-          the same team. The bot starts paused. Each Page needs its own access
-          token in the server environment.
+          the same team. The bot starts paused. Authorize the Page with Connect
+          Facebook or set its token in the server environment.
         </small>
       </Form>
     )

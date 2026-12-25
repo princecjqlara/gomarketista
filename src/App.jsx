@@ -139,7 +139,11 @@ export default function App() {
     [error, err] = useState(''),
     [toast, notify] = useState(''),
     [selected, filter] = useState(''),
-    [screen, view] = useState('Overview'),
+    [screen, view] = useState(
+      new URLSearchParams(location.search).has('facebook')
+        ? 'Settings'
+        : 'Overview',
+    ),
     [mobile, toggle] = useState(false),
     [collapsed, shrink] = useState(false),
     [modal, show] = useState([]),
@@ -235,6 +239,7 @@ export default function App() {
     <Workspace
       {...{
         state,
+        refresh,
         toast,
         error,
         notify,
@@ -445,8 +450,10 @@ export function Workspace(props) {
             <Team {...context} />
           ) : screen === 'Ad performance' ? (
             <Ads {...context} />
-          ) : (
+          ) : head ? (
             <Settings ai={screen === 'AI & knowledge'} {...context} />
+          ) : (
+            <Overview {...context} />
           )}
         </div>
       </main>
