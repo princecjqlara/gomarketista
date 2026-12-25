@@ -8,6 +8,9 @@ import {
   at,
   dateKey,
   minute,
+  day,
+  clientStatus,
+  teamReport,
   stageOf,
   pathOf,
   attentionReason,
@@ -175,6 +178,155 @@ function fixture(t) {
   const call = (u, x) => action(s, {}, u, { lead: l.id, ...x })
   return { s, l, head, leader, staff, call, now }
 }
+test('Page managers delegate only their Pages to same-team staff and preserve hidden assignments', async (t) => {
+  const { s, l, head, leader, staff, call } = fixture(t)
+  await call(head, {
+    ...leader,
+    action: 'member',
+    user: leader.id,
+    pages: ['p0'],
+  })
+  const assign = (pages, expected = [], user = staff.id) => ({
+    action: 'assignPages',
+    user,
+    pages,
+    expected,
+  })
+  staff.pages = ['p1']
+  const entry = snapshot(s, leader).assignable.find((v) => v.id === staff.id)
+  assert.deepEqual(entry, { id: staff.id, name: staff.name, pages: [] })
+  assert.deepEqual(snapshot(s, staff).leads, [])
+  for (const invalid of [
+    assign(['p1']),
+    assign(['bogus']),
+    assign(['p0'], [], head.id),
+    assign(['p0'], [], leader.id),
+  ])
+    await assert.rejects(call(leader, invalid), { status: 403 })
+  await assert.rejects(call(staff, assign(['p0'])), { status: 403 })
+  await assert.rejects(
+    call(leader, {
+      ...staff,
+      action: 'member',
+      user: staff.id,
+      role: 'Team Leader',
+    }),
+    { status: 403 },
+  )
+  await call(leader, {
+    ...assign(['p0', 'p0']),
+    role: 'Head',
+    email: 'changed@example.test',
+  })
+  assert.deepEqual(staff.pages, ['p1', 'p0'])
+  assert.equal(staff.role, 'Staff')
+  assert.notEqual(staff.email, 'changed@example.test')
+  assert.equal(snapshot(s, staff).leads[0].id, l.id)
+  await assert.rejects(call(leader, assign([])), { status: 409 })
+  await call(leader, assign([], ['p0']))
+  assert.deepEqual(staff.pages, ['p1'])
+  assert.equal(snapshot(s, staff).leads.length, 0)
+  staff.pages = []
+  await call(leader, assign(['p0']))
+  assert.deepEqual(staff.pages, ['p0'])
+  staff.team = 'Other'
+  await assert.rejects(call(leader, assign(['p0'])), { status: 403 })
+  assert(!snapshot(s, leader).assignable.some((v) => v.id === staff.id))
+  staff.team = leader.team
+  leader.pages = []
+  await assert.rejects(call(leader, assign([])), { status: 403 })
+})
+test('verified sales activate once, track Manila days and extend a renewing client without double-counting installments', async (t) => {
+  const { s, l, head, staff, now, call } = fixture(t)
+  const start = at(dateKey(now))
+  const command = () => ({
+    action: 'activateService',
+    rev: l.rev,
+    cycle: l.cycle || 1,
+  })
+  const first = {
+    id: id(),
+    lead: l.id,
+    paidAt: now,
+    state: 'Pending',
+    seller: staff.id,
+    sample: true,
+  }
+  s.payments.push(first)
+  await assert.rejects(call(staff, command()), { status: 409 })
+  first.state = 'Verified'
+  s.payments.push({ ...first, id: id() })
+  assert.equal(stageOf(s, l), 'Paid')
+  await assert.rejects(call(s.users[3], command()), { status: 403 })
+  await call(staff, command())
+  await assert.rejects(call(head, command()), { status: 409 })
+  assert.equal(clientStatus(s, l).paidCycles, 1)
+  assert.equal(clientStatus(s, l).daysLeft, 30)
+  assert.equal(stageOf(s, l, start + 30 * day - 1), 'Active client')
+  assert.equal(clientStatus(s, l, start + 23 * day - 1).dueSoon, false)
+  assert.equal(clientStatus(s, l, start + 23 * day).dueSoon, true)
+  assert.equal(stageOf(s, l, start + 30 * day), 'Renewal due')
+  await call(head, { action: 'cycle', reason: 'Renewal', rev: l.rev })
+  assert.equal(stageOf(s, l), 'Active client')
+  await assert.rejects(call(head, command()), { status: 409 })
+  const next = { ...first, id: id(), cycle: 2 }
+  s.payments.push(next)
+  assert.equal(stageOf(s, l), 'Paid')
+  await call(head, command())
+  assert.equal(stageOf(s, l), 'Recurring client')
+  assert.equal(l.terms[1].start, start + 30 * day)
+  assert.equal(clientStatus(s, l).daysLeft, 60)
+  assert.equal(clientStatus(s, l, start + 30 * day).current.cycle, 2)
+  assert.equal(stageOf(s, l, start + 60 * day), 'Renewal due')
+  const reverse = (r) =>
+    call(head, {
+      action: 'review',
+      payment: r.id,
+      state: 'Reversed',
+      reason: 'Correction',
+    })
+  await reverse(next)
+  assert.equal(stageOf(s, l), 'Active client')
+  assert.equal(l.terms.length, 1)
+  await reverse(first)
+  assert.equal(stageOf(s, l), 'Active client')
+  await reverse(s.payments[1])
+  assert.equal(l.terms.length, 0)
+  assert.equal(clientStatus(s, l).stage, '')
+})
+test('30-day team results respect Manila midnight, sellers, unique clients and reversals', (t) => {
+  const { s, l, staff, leader, now } = fixture(t)
+  const start = at(dateKey(now)) - 29 * day
+  const receipt = {
+    lead: l.id,
+    seller: staff.id,
+    paidAt: start,
+    amount: 500,
+    state: 'Verified',
+  }
+  s.payments.push(
+    receipt,
+    { ...receipt, paidAt: now },
+    { ...receipt, cycle: 2 },
+    { ...receipt, state: 'Reversed' },
+    { ...receipt, state: 'Pending' },
+    { ...receipt, paidAt: start - 1 },
+  )
+  l.owner = leader.id
+  s.bookings.push(
+    { host: leader.id, start, status: 'Attended' },
+    { host: leader.id, start, status: 'Confirmed' },
+  )
+  const rows = teamReport(s, now)
+  assert.deepEqual(
+    rows.find((row) => row.user === staff),
+    { user: staff, attended: 0, sales: 2, buyers: 1, revenue: 1500 },
+  )
+  assert.deepEqual(
+    rows.find((row) => row.user === leader),
+    { user: leader, attended: 1, sales: 0, buyers: 0, revenue: 0 },
+  )
+})
 function change(t) {
   const f = fixture(t),
     { s, l, leader, now } = f
@@ -273,7 +425,7 @@ test('new sale uses the same identity, fresh link, scoped attribution, unchanged
   l.jobs = [{ due: now + minute }]
   l.scores.Growth = 4
   l.retry = { until: now + minute }
-  assert.equal(stageOf(s, l), 'Won')
+  assert.equal(stageOf(s, l), 'Paid')
   await call(staff, open)
   await assert.rejects(call(staff, open), { status: 409 })
   assert.equal(l.window, window)

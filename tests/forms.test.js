@@ -124,7 +124,9 @@ test('React Page, staff and ad spend forms persist through the API', async () =>
   change('Sign-in email', 'seller@example.test')
   fireEvent.click(screen.getByLabelText(/Extra Page/))
   await btn('Save changes')
-  await screen.findByText('Test Employee')
+  await screen.findByRole('heading', { name: 'Test Employee' })
+  const report = screen.getByRole('table', { name: '30-day team performance' })
+  assert.ok(within(report).getByRole('cell', { name: 'Test Employee' }))
   await btn('Ad performance')
   await btn('Record spend')
   change('Page', '987')
@@ -208,4 +210,62 @@ test('React waiting list lets a customer request and withdraw a time with no hos
     (await snapshot()).leads.find((l) => l.token === token).waitlist,
     undefined,
   )
+})
+test('Team Leader assigns a Page to unassigned staff and the client tracker activates a verified sale', async () => {
+  const add = await fetch('/api/desk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'member',
+      team: 'Sales',
+      pages: [],
+      role: 'Staff',
+      name: 'Unassigned Staff',
+      email: 'new-staff@example.test',
+    }),
+  })
+  assert.equal(add.status, 200)
+  const before = (await add.json()).data
+  const staff = before.users.find((u) => u.name === 'Unassigned Staff')
+  sessionStorage.profile = 'u0'
+  try {
+    render(createElement(App))
+    await btn('Team')
+    assert.ok(screen.getByRole('table', { name: '30-day team performance' }))
+    await btn('Assign Pages')
+    change('Staff member', staff.id)
+    fireEvent.click(screen.getByLabelText('Marketista PH'))
+    await btn('Save Page access')
+    await waitFor(() => assert.ok(!screen.queryByRole('dialog')))
+    assert.deepEqual(
+      (await snapshot()).users.find((v) => v.id === staff.id).pages,
+      ['p0'],
+    )
+    await btn('Pipeline')
+    await btn(/^Clients /)
+    const client = before.leads.find(
+      (l) =>
+        before.payments.some(
+          (r) => r.lead === l.id && r.state === 'Verified',
+        ) && !before.bookings.some((b) => b.lead === l.id),
+    )
+    fireEvent.click(
+      (await screen.findAllByText(client.name))[0].closest('button'),
+    )
+    await btn('Activate 30 days')
+    await waitFor(() => assert.ok(!screen.queryByRole('dialog')))
+    const progress = await screen.findByRole('progressbar', {
+      name: 'Service days',
+    })
+    assert.equal(progress.value, 1)
+    fireEvent.click(progress.closest('button'))
+    await btn('Start renewal')
+    await screen.findByRole('dialog', { name: 'Submit receipt' })
+    assert.equal(screen.getByLabelText('Client').value, client.id)
+    const renewed = (await snapshot()).leads.find((l) => l.id === client.id)
+    assert.equal(renewed.cycle, 2)
+    assert.equal(renewed.terms.length, 1)
+  } finally {
+    sessionStorage.removeItem('profile')
+  }
 })

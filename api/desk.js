@@ -340,6 +340,7 @@ function actionContacts(s, x, newId) {
     case 'schedule':
     case 'suspend':
     case 'member':
+    case 'assignPages':
     case 'settings':
       return s.bookings.filter(active).map((b) => b.lead)
     case 'meeting':
@@ -511,6 +512,7 @@ export default async function desk(req, res) {
           'meeting',
           'settings',
           'member',
+          'assignPages',
           'suspend',
           'schedule',
         ].includes(x.action)

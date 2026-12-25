@@ -53,6 +53,12 @@ export function Settings({ s, selected, open, ai }) {
                       : 'Token missing'}{' '}
                   · {p.duration} min calls
                 </p>
+                {!s.demo && !p.connected && (
+                  <small>
+                    Set PAGE_TOKEN_{p.id} in the server environment and
+                    subscribe this Page to the app webhook.
+                  </small>
+                )}
                 <small>
                   {p.open} – {p.close} · {p.offerMinutes} min acceptance
                 </small>
@@ -159,8 +165,9 @@ export function SettingsForm({ s, which, kind, save }) {
         <Field name="key" label="Facebook Page ID" required />
         <Field name="team" label="Team name" defaultValue="Sales" required />
         <small>
-          Assign people from Team. Configure credentials through server
-          environment variables. The bot starts paused.
+          Use the numeric Page ID. In Team, assign this Page to a Team Leader in
+          the same team. The bot starts paused. Each Page needs its own access
+          token in the server environment.
         </small>
       </Form>
     )

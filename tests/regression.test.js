@@ -520,7 +520,7 @@ test('a payment before booking stays direct and a reversal removes the win', () 
   s.payments = [{ lead: l.id, state: 'Verified', paidAt: now }]
   decide(s, b, 'accept', now + minute)
   assert.equal(pathOf(s, l.id), 'Direct paid')
-  assert.equal(stageOf(s, l), 'Won')
+  assert.equal(stageOf(s, l), 'Paid')
   s.payments[0].state = 'Reversed'
   assert.equal(pathOf(s, l.id), '')
   assert.equal(stageOf(s, l), 'Confirmed')

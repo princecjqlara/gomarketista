@@ -266,7 +266,7 @@ test('privacy and receipt verification across roles, direct sale stays direct', 
   await request(review, 'u1', 403)
   const approved = await request(review, 'u0')
   assert.equal(pathOf(approved.data, l.id), 'Direct paid')
-  assert.equal(stageOf(approved.data, l), 'Won')
+  assert.equal(stageOf(approved.data, l), 'Paid')
   const staff = await request(undefined, 'u1')
   assert(!staff.data.leads.some((v) => v.owner !== 'u1'))
   assert(!staff.data.spend.length)

@@ -40,7 +40,12 @@ import {
   inCycle,
   permitsReview,
 } from '../shared.js'
-import { startCycle, resolveDelivery, requestReversal } from './lifecycle.js'
+import {
+  startCycle,
+  resolveDelivery,
+  requestReversal,
+  activateService,
+} from './lifecycle.js'
 const env = process.env
 function str(x, max = 100) {
   check(
@@ -81,6 +86,18 @@ function hours(start, end) {
 export const access = (u, page) => u.role === 'Head' || u.pages.includes(page)
 const granted = (u, p) =>
   !!p && (u.role === 'Head' || (access(u, p.id) && u.team === p.team))
+const canAssign = (s, u, v) =>
+  u.role === 'Team Leader' &&
+  v?.role === 'Staff' &&
+  v.team === u.team &&
+  s.pages.some((p) => granted(u, p))
+const managedPages = (s, u, v) =>
+  v.pages.filter((key) =>
+    granted(
+      u,
+      s.pages.find((p) => p.id === key),
+    ),
+  )
 const manages = (s, u, v) =>
   u.role === 'Team Leader' &&
   v.role === 'Staff' &&
@@ -163,6 +180,14 @@ export function snapshot(s, u, selected = '') {
     )
   const data = {
     me: u,
+    // Only names and in-scope grants are needed to assign previously unlisted staff.
+    assignable: s.users
+      .filter((v) => canAssign(s, u, v))
+      .map((v) => ({
+        id: v.id,
+        name: v.name,
+        pages: managedPages(s, u, v),
+      })),
     pages,
     leads,
     users: users.map((v) => ({
@@ -446,6 +471,10 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
     )
     delete l.waitlist
     l.rev++
+  } else if (a === 'activateService') {
+    requireLead()
+    activateService(s, l, u, x, now)
+    return {}
   } else if (a === 'cycle' || a === 'resolveDelivery') {
     requireLead()
     if (a === 'cycle') startCycle(s, l, u, x, now)
@@ -621,9 +650,36 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       user.quota = num(x.quota, 1, 100)
     }
     recheck(s)
+  } else if (a === 'assignPages') {
+    check(canAssign(s, u, user))
+    const allowed = (key) =>
+      granted(
+        u,
+        s.pages.find((p) => p.id === key),
+      )
+    check(Array.isArray(x.pages) && x.pages.every(allowed))
+    const before = managedPages(s, u, user)
+    check(
+      Array.isArray(x.expected) &&
+        x.expected.length === before.length &&
+        before.every((key) => x.expected.includes(key)),
+      'Page access changed. Reopen the assignment.',
+      409,
+    )
+    const pages = [...new Set(x.pages)]
+    user.pages = [...user.pages.filter((key) => !allowed(key)), ...pages]
+    audit(
+      s,
+      u.name,
+      'Assigned Pages',
+      user.name + ' · ' + (pages.join(', ') || 'None in scope'),
+    )
+    recheck(s)
+    return {}
   } else if (a === 'member') {
     check(
       head &&
+        (!x.user || user) &&
         user?.role !== 'Head' &&
         ['Team Leader', 'Staff'].includes(x.role),
     )
@@ -634,6 +690,15 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       'Enter a unique email.',
       400,
     )
+    const team = str(x.team)
+    check(
+      Array.isArray(x.pages) &&
+        x.pages.every((key) =>
+          s.pages.some((p) => p.id === key && p.team === team),
+        ),
+      'Choose only Pages that belong to this team.',
+      400,
+    )
     const v = user || person(id(), str(x.name), x.role, email)
     if (v.role !== x.role && x.role === 'Team Leader') v.optIn = false
     if (!user) s.users.push(v)
@@ -641,8 +706,8 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       email,
       name: str(x.name),
       role: x.role,
-      pages: x.pages.filter((k) => s.pages.some((p) => p.id === k)),
-      team: str(x.team),
+      pages: [...new Set(x.pages)],
+      team,
     })
     recheck(s)
   } else if (a === 'suspend') {
@@ -869,6 +934,24 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       reviewed: now,
       reason,
     })
+    if (
+      x.state === 'Reversed' &&
+      customer.terms?.some((t) => t.cycle === cycleOf(r)) &&
+      !s.payments.some(
+        (other) =>
+          other.lead === customer.id &&
+          cycleOf(other) === cycleOf(r) &&
+          other.state === 'Verified',
+      )
+    ) {
+      customer.terms = customer.terms.filter((t) => t.cycle !== cycleOf(r))
+      customer.history.unshift({
+        by: u.name,
+        at: now,
+        text: 'Service cancelled after payment reversal · Sale ' + cycleOf(r),
+      })
+      if (!inCycle(r, customer)) customer.rev++
+    }
     audit(s, u.name, x.state, r.ref + ' • ' + r.reason)
   } else check(false, 'Unknown operation.', 400)
   audit(s, u.name, a, x.lead || x.user || x.page || '')

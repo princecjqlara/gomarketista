@@ -108,6 +108,20 @@ Add `OPENROUTER_API_KEY` only after reviewing provider terms. Set approved packa
 
 [TypeSafe Jev 1.16](https://openrouter.ai/typesafe/jev-1.16) handles routing and ambiguous reminders. [GPT-6 Luna](https://openrouter.ai/openai/gpt-6-luna) drafts Taglish answers. Keyword rules and templates remain available without a key. Check provider access and benchmark real Taglish quality before using customer traffic. The daily threshold covers reported decision and chat costs per Page in UTC. Embeddings, in-flight requests and fees are outside this estimate. Set independent provider-side limits.
 
+## Page delegation
+
+1. As Head, use **Settings → Add Page** for each Facebook Page. Assign a team name, configure the Page token on the server and subscribe the Page to the webhook.
+2. In **Team → Add member**, choose **Team Leader (Manager)** and select one or more Pages from the same team. Add staff under that team. You can leave the staff Page list empty until the Team Leader assigns it.
+3. As Team Leader, use **Team → Assign Pages** to choose a staff member and grant or remove access to your Pages. Assignments outside your scope stay unchanged. Staff see their own assigned contacts on authorized Pages. A Page grant alone does not assign every contact to that staff member.
+4. Use the Page filter to narrow **Team performance**. The report covers today and the preceding 29 Manila dates. It counts attendance by host and verified payments by seller. Each seller's client count includes a returning client once. Distinct paid sales and verified revenue include renewals.
+
+## Client tracking and renewal
+
+- A verified receipt moves the current sale to **Paid**. In **Pipeline → Clients**, open the card and choose **Activate 30 days** when work begins. Day 1 is the activation date in Manila. The first service period appears under **Active client**.
+- **Pipeline → Renewals** shows service ending within seven days and overdue accounts. The bell flags clients waiting for activation or renewal. The dates are calculated when the workspace loads, independently of cron. These alerts are internal.
+- Select **Start renewal** to open a new sale on the same contact and submit its receipt. This archives the current quiz and replaces the booking link. Resolve open meetings and receipt reviews first. If you close the receipt form, you can resume with **Submit receipt**. After independent verification, activate the next term. Early renewals preserve remaining days. An expired term restarts on activation.
+- **Recurring client** requires an active term and verified payments in at least two different sales. Additional installments on one sale do not start another term. Reversing the last verified payment for a sale removes its term. Activation and renewal never charge a customer or send a Messenger message.
+
 ## Daily operating rules
 
 - Check **Team** for tomorrow. Available means the person has at least one eligible time on a visible Page. No open slots means the person has declared availability but the current rules leave no bookable time. The cap applies across all Pages. A newly promoted Team Leader must opt in to receive clients.

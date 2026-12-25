@@ -1,6 +1,44 @@
-import { active, cycleOf, inCycle, day, deliveryIssue } from '../shared.js'
+import {
+  active,
+  cycleOf,
+  inCycle,
+  day,
+  deliveryIssue,
+  clientStatus,
+  dateKey,
+  at,
+  termDays,
+  short,
+} from '../shared.js'
 import { check, id } from './store.js'
 import { current, audit } from './engine.js'
+
+export function activateService(s, l, u, x, now) {
+  const { needsStart, latest } = clientStatus(s, l, now)
+  check(
+    x.rev === l.rev && x.cycle === cycleOf(l),
+    'Refresh the client before activating service.',
+    409,
+  )
+  check(needsStart, 'A new verified sale is required to start service.', 409)
+  const start = Math.max(at(dateKey(now)), latest?.end || 0)
+  const end = start + termDays * day
+  const term = { cycle: cycleOf(l), start, end, by: u.id, activatedAt: now }
+  l.terms = [...(l.terms || []), term]
+  l.history.unshift({
+    at: now,
+    by: u.name,
+    text:
+      'Sale ' +
+      term.cycle +
+      ' · Service ' +
+      short(start) +
+      ' through ' +
+      short(end - day),
+  })
+  l.rev++
+  audit(s, u.name, 'Activated 30-day service', l.id + ' · Sale ' + term.cycle)
+}
 
 export function startCycle(s, l, u, x, now) {
   const previous = current(s, l)

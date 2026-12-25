@@ -234,8 +234,101 @@ export function adReport(s, dates) {
     lost: [...lost].sort((a, b) => b[1] - a[1]),
   }
 }
-export function stageOf(s, l) {
-  if (pathOf(s, l.id, cycleOf(l))) return 'Won'
+export const salesStages = [
+  'New',
+  'Engaged',
+  'Booking',
+  'Reserved',
+  'Confirmed',
+  'Attended',
+]
+export const clientStages = [
+  'Paid',
+  'Active client',
+  'Recurring client',
+  'Renewal due',
+]
+export const termDays = 30
+// Use the visible snapshot only. A payment is attributed to the recorded seller,
+// even if the contact is later reassigned to another staff member.
+export function teamReport(s, now = Date.now()) {
+  const start = at(dateKey(now)) - 29 * day
+  const inRange = (time) => time >= start && time <= now
+  const rows = new Map(
+    s.users.map((u) => [
+      u.id,
+      {
+        user: u,
+        attended: 0,
+        buyers: new Set(),
+        sales: new Set(),
+        revenue: 0,
+      },
+    ]),
+  )
+  for (const b of s.bookings) {
+    const row = rows.get(b.host)
+    if (row && b.status === 'Attended' && inRange(b.start)) row.attended++
+  }
+  for (const r of s.payments) {
+    const row = rows.get(r.seller)
+    if (!row || r.state !== 'Verified' || !inRange(r.paidAt)) continue
+    row.buyers.add(r.lead)
+    row.sales.add(r.lead + ':' + cycleOf(r))
+    row.revenue += r.amount
+  }
+  return Array.from(rows.values(), (row) => ({
+    ...row,
+    buyers: row.buyers.size,
+    sales: row.sales.size,
+  }))
+}
+
+// A sale can have several installments. Only separate paid cycles count as repeat business.
+export function clientStatus(s, l, now = Date.now()) {
+  const paid = new Set(
+    s.payments
+      .filter((r) => r.lead === l.id && r.state === 'Verified')
+      .map(cycleOf),
+  )
+  const terms = (l.terms || []).filter((t) => paid.has(t.cycle))
+  const latest = terms.at(-1)
+  const today = at(dateKey(now))
+  const current = terms.find((t) => t.start <= today && today < t.end)
+  const daysLeft = latest ? Math.max(0, (latest.end - today) / day) : 0
+  const needsStart = paid.has(cycleOf(l)) && latest?.cycle !== cycleOf(l)
+  const recurring = paid.size > 1
+  const due = !!latest && daysLeft === 0 && !l.lost
+  const stage = needsStart
+    ? 'Paid'
+    : current
+      ? recurring
+        ? 'Recurring client'
+        : 'Active client'
+      : due
+        ? 'Renewal due'
+        : latest?.start > today
+          ? 'Paid'
+          : ''
+  return {
+    stage,
+    needsStart,
+    current,
+    latest,
+    daysLeft,
+    recurring,
+    paidCycles: paid.size,
+    dueSoon: !!latest && daysLeft <= 7 && !l.lost,
+  }
+}
+export function stageOf(
+  s,
+  l,
+  now = Date.now(),
+  status = clientStatus(s, l, now),
+) {
+  const { stage } = status
+  if (stage) return stage
   const b = s.bookings.find((x) => inCycle(x, l))
   if (active(b)) return b.status === 'Pending' ? 'Reserved' : 'Confirmed'
   if (l.lost) return 'Lost'

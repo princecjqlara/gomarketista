@@ -33,6 +33,7 @@ import {
   meetingTasks,
   attentionReason,
   permitsReview,
+  clientStatus,
 } from '../shared.js'
 import Overview from './Overview'
 import { Sales, Calendar, LeadForms, Meeting } from './Sales'
@@ -71,6 +72,7 @@ const titles = {
   review: 'Payment review',
   schedule: 'Availability & meeting link',
   member: 'Team member',
+  assignPages: 'Assign Pages to staff',
   suspend: 'Account status',
   profile: 'Client profile',
   spend: 'Ad spend',
@@ -310,6 +312,20 @@ export function Workspace(props) {
       type: 'review',
       id: r.id,
     })
+  for (const l of s.leads) {
+    const status = clientStatus(s, l)
+    if (status.needsStart || status.dueSoon)
+      tasks.push({
+        title: l.name,
+        sub: status.needsStart
+          ? 'Paid · Start service'
+          : status.daysLeft
+            ? 'Renewal on ' + short(status.latest.end)
+            : 'Renewal due',
+        type: 'profile',
+        id: l.id,
+      })
+  }
   const need = s.leads.filter((l) => attentionReason(l))
   const head = s.me.role === 'Head'
   return (
@@ -520,7 +536,9 @@ export function Workspace(props) {
             <LeadForms {...context} />
           ) : ['pay', 'review', 'spend'].includes(kind) ? (
             <MoneyForm {...context} />
-          ) : ['schedule', 'member', 'suspend'].includes(kind) ? (
+          ) : ['schedule', 'member', 'suspend', 'assignPages'].includes(
+              kind,
+            ) ? (
             <TeamForm {...context} />
           ) : (
             <SettingsForm {...context} />

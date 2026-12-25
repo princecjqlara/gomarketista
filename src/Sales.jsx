@@ -16,6 +16,10 @@ import {
   fmt,
   active,
   stageOf,
+  salesStages,
+  clientStages,
+  clientStatus,
+  termDays,
   cycleOf,
   inCycle,
   deliveryIssue,
@@ -81,6 +85,37 @@ export function summary(l) {
       .join(' · ') || 'No business details yet.'
   )
 }
+function ServiceProgress({ status }) {
+  const { latest, current, daysLeft, needsStart, dueSoon } = status
+  if (!latest)
+    return needsStart ? <small>Payment verified · Ready to start</small> : null
+  const elapsed = current ? termDays - (current.end - at(today())) / day + 1 : 0
+  return (
+    <div className="service-progress">
+      {current && (
+        <>
+          <div className="row between">
+            <b>
+              Day {elapsed} of {termDays}
+            </b>
+            <small>
+              {short(current.start)} – {short(current.end - day)}
+            </small>
+          </div>
+          <progress aria-label="Service days" value={elapsed} max={termDays} />
+        </>
+      )}
+      <small className={dueSoon ? 'bad' : ''}>
+        {!current && daysLeft ? 'Starts ' + short(latest.start) + ' · ' : ''}
+        {daysLeft ? 'Renew on ' : 'Ended '}
+        {short(daysLeft ? latest.end : latest.end - day)}
+        {daysLeft
+          ? ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')
+          : ''}
+      </small>
+    </div>
+  )
+}
 export function Sales({
   s,
   go,
@@ -91,6 +126,7 @@ export function Sales({
   pipeline = false,
 }) {
   const [q, search] = useState(''),
+    [view, setView] = useState('All stages'),
     [filter, setFilter] = useState('All'),
     [test, simulate] = useState(false)
   const [text, type] = useState(''),
@@ -137,55 +173,97 @@ export function Sales({
       {bar}
     </Heading>
   )
-  if (pipeline)
+  if (pipeline) {
+    const now = Date.now()
+    const rows = list.map((l) => {
+      const status = clientStatus(s, l, now)
+      return { l, status, stage: stageOf(s, l, now, status) }
+    })
+    const clients = rows.filter((r) => r.status.stage)
+    const renewals = clients.filter(
+      (r) => r.status.dueSoon && !r.status.needsStart,
+    )
+    const showing =
+      view === 'Renewals' ? renewals : view === 'Clients' ? clients : rows
+    const stages =
+      view === 'All stages'
+        ? [...salesStages, ...clientStages, 'Lost']
+        : clientStages
     return (
       <>
         {title}
-        <div className="kanban">
-          {[
-            'New',
-            'Engaged',
-            'Booking',
-            'Reserved',
-            'Confirmed',
-            'Attended',
-            'Won',
-            'Lost',
-          ].map((stage, i) => {
-            const rows = list.filter((l) => stageOf(s, l) === stage)
-            return (
-              <section key={stage}>
-                <div className="row">
-                  <i className={'dot c' + (i % 4)} />
-                  <b>{stage}</b>
-                  <Badge tone="grey">{rows.length}</Badge>
-                </div>
-                {rows.map((l) => (
-                  <button
-                    className="panel tile"
-                    key={l.id}
-                    onClick={() => go('Inbox', l.id)}
-                  >
-                    <div className="row">
-                      <Avatar name={l.name} />
-                      <b>{l.name}</b>
-                    </div>
-                    <span>{l.answers.business || page(s, l.page)}</span>
-                    <small>
-                      {interest(l)} · {short(l.created)}
-                    </small>
-                    <div className="row between">
-                      <small>{member(s, l.owner)}</small>
-                      <ChevronRight size={15} />
-                    </div>
-                  </button>
-                ))}
-              </section>
-            )
-          })}
+        <div className="row wrap pipeline-switch">
+          {Object.entries({
+            'All stages': rows,
+            Clients: clients,
+            Renewals: renewals,
+          }).map(([label, entries]) => (
+            <button
+              key={label}
+              aria-pressed={view === label}
+              onClick={() => setView(label)}
+            >
+              {label} <b>{entries.length}</b>
+            </button>
+          ))}
+          <small>
+            {view === 'Renewals'
+              ? 'Due in the next 7 days or overdue'
+              : 'Open a client card to manage service and renewals.'}
+          </small>
         </div>
+        {view === 'Renewals' && !showing.length ? (
+          <Empty>No renewals due in the next 7 days or overdue</Empty>
+        ) : (
+          <div className="kanban">
+            {stages.map((stage, i) => {
+              const group = showing.filter((r) => r.stage === stage)
+              if (view === 'Renewals' && !group.length) return null
+              if (view !== 'All stages')
+                group.sort(
+                  (a, b) =>
+                    (a.status.latest?.end || 0) - (b.status.latest?.end || 0),
+                )
+              return (
+                <section key={stage}>
+                  <div className="row">
+                    <i className={'dot c' + (i % 4)} />
+                    <b>{stage}</b>
+                    <Badge tone="grey">{group.length}</Badge>
+                  </div>
+                  {group.map(({ l, status }) => (
+                    <button
+                      className="panel tile"
+                      key={l.id}
+                      onClick={() =>
+                        status.stage ? open('profile', l.id) : go('Inbox', l.id)
+                      }
+                    >
+                      <div className="row">
+                        <Avatar name={l.name} />
+                        <b>{l.name}</b>
+                      </div>
+                      <span>{l.answers.business || page(s, l.page)}</span>
+                      <small>
+                        {status.stage
+                          ? page(s, l.page) + ' · Sale ' + cycleOf(l)
+                          : interest(l) + ' · ' + short(l.created)}
+                      </small>
+                      <ServiceProgress status={status} />
+                      <div className="row between">
+                        <small>{member(s, l.owner)}</small>
+                        <ChevronRight size={15} />
+                      </div>
+                    </button>
+                  ))}
+                </section>
+              )
+            })}
+          </div>
+        )}
       </>
     )
+  }
   const meet = s.bookings.find((b) => b.lead === l?.id)
   return (
     <>
@@ -370,6 +448,7 @@ export function Sales({
                 <h3>Client brief</h3>
                 <Badge>{stageOf(s, l)}</Badge>
               </div>
+              <ServiceProgress status={clientStatus(s, l)} />
               <small>
                 {l.window > Date.now()
                   ? Math.ceil((l.window - Date.now()) / hour) +
@@ -435,7 +514,17 @@ export function Sales({
     </>
   )
 }
-export function LeadForms({ s, kind, which, save, run, go, selected, notify }) {
+export function LeadForms({
+  s,
+  kind,
+  which,
+  save,
+  run,
+  go,
+  selected,
+  notify,
+  open,
+}) {
   const l = lead(s, which)
   const [pid, set] = useState(selected || s.pages[0]?.id)
   const [initialRev] = useState(l?.rev)
@@ -495,6 +584,7 @@ export function LeadForms({ s, kind, which, save, run, go, selected, notify }) {
     )
   if (!l) return null
   const booked = s.bookings.some((b) => active(b) && b.lead === l.id)
+  const status = clientStatus(s, l)
   const paidOrPending = s.payments.some(
     (r) => inCycle(r, l) && ['Pending', 'Verified'].includes(r.state),
   )
@@ -528,6 +618,104 @@ export function LeadForms({ s, kind, which, save, run, go, selected, notify }) {
           </small>
         </div>
       </div>
+      {status.stage && (
+        <div className="pack">
+          <div className="row between wrap">
+            <Badge>{status.stage}</Badge>
+            <small>
+              {status.paidCycles} paid{' '}
+              {status.paidCycles === 1 ? 'sale' : 'sales'}
+            </small>
+          </div>
+          <ServiceProgress status={status} />
+          {status.needsStart ? (
+            <>
+              <small>
+                Starts{' '}
+                {status.daysLeft
+                  ? short(status.latest.end) + ' after the current term'
+                  : 'today'}{' '}
+                and covers 30 calendar days in Manila. No automatic charge or
+                message.
+              </small>
+              <button
+                type="button"
+                className="primary"
+                onClick={() =>
+                  confirm(
+                    'Activate 30 days of service for ' +
+                      l.name +
+                      '? Save any profile edits first.',
+                  ) &&
+                  save({
+                    action: 'activateService',
+                    lead: l.id,
+                    rev: initialRev,
+                    cycle: cycleOf(l),
+                  }).catch(() => {})
+                }
+              >
+                Activate 30 days
+              </button>
+            </>
+          ) : status.latest?.cycle === cycleOf(l) ? (
+            canReturn ? (
+              <>
+                <small>
+                  Open a new sale, verify the renewal receipt, then activate 30
+                  more days. Any remaining days carry over.
+                </small>
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        'Start a renewal sale? This archives the current quiz and replaces the booking link. Save any edits first.',
+                      )
+                    )
+                      return
+                    try {
+                      await save({
+                        action: 'cycle',
+                        lead: l.id,
+                        rev: initialRev,
+                        reason: '30-day service renewal',
+                      })
+                      open('pay', l.id)
+                    } catch {
+                      /* The workspace reports save errors. */
+                    }
+                  }}
+                >
+                  Start renewal
+                </button>
+              </>
+            ) : (
+              <small>
+                Resolve meetings and pending payments before renewal. Opted-out
+                contacts cannot start a new sale.
+              </small>
+            )
+          ) : (
+            <small>
+              {paidOrPending
+                ? 'Awaiting payment review'
+                : 'New sale open · Submit a receipt to renew'}
+            </small>
+          )}
+          <div className="row wrap">
+            <button type="button" onClick={() => go('Inbox', l.id)}>
+              Open inbox
+            </button>
+            {!paidOrPending && (
+              <button type="button" onClick={() => open('pay', l.id)}>
+                Submit receipt
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {l.waitlist && (
         <div className="hint">
           Waiting list · {short(l.waitlist.time)} {clock(l.waitlist.time)} ·{' '}

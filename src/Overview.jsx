@@ -18,6 +18,8 @@ import {
   active,
   money,
   stageOf,
+  salesStages,
+  clientStages,
   firstConfirmations,
 } from '../shared.js'
 import {
@@ -236,15 +238,11 @@ export default function Overview({ s, open, go, selected }) {
   const meetings = s.bookings
     .filter((b) => active(b) && b.end > Date.now())
     .sort((a, b) => a.start - b.start)
-  const totals = [
-    'New',
-    'Engaged',
-    'Booking',
-    'Reserved',
-    'Confirmed',
-    'Attended',
-    'Won',
-  ].map((stage) => s.leads.filter((l) => stageOf(s, l) === stage).length)
+  const stages = [...salesStages, ...clientStages]
+  const counts = s.leads.map((l) => stageOf(s, l))
+  const totals = stages.map(
+    (stage) => counts.filter((value) => value === stage).length,
+  )
   return (
     <>
       <Heading
@@ -380,7 +378,7 @@ export default function Overview({ s, open, go, selected }) {
               'Reserved',
               'Confirmed',
               'Attended',
-              'Won',
+              ...clientStages,
             ].map((t, i) => (
               <div key={t}>
                 <span>{t}</span>
@@ -396,6 +394,9 @@ export default function Overview({ s, open, go, selected }) {
                         '#37bca2',
                         '#3d9cc7',
                         '#17836b',
+                        '#159d81',
+                        '#7857ed',
+                        '#d58932',
                       ][i],
                     }}
                   />

@@ -18,6 +18,7 @@ import {
   firstConfirmations,
   cycleOf,
   permitsReview,
+  teamReport,
 } from '../shared.js'
 import {
   Avatar,
@@ -41,11 +42,18 @@ const staffOf = (s, selected) =>
   )
 export function Team({ s, selected, open }) {
   const head = s.me.role === 'Head'
+  const roster = staffOf(s, selected)
   return (
     <>
       <Heading
         title="Team"
-        sub="Tomorrow’s coverage, meeting links and daily quotas"
+        sub={
+          head
+            ? 'Assign Pages to Team Leaders and staff in the same team.'
+            : s.me.role === 'Team Leader'
+              ? 'Manage staff access to your Pages and review tomorrow’s coverage.'
+              : 'Your availability, meeting link and daily quota'
+        }
       >
         {head && (
           <button className="primary" onClick={() => open('member')}>
@@ -53,9 +61,19 @@ export function Team({ s, selected, open }) {
             Add member
           </button>
         )}
+        {!!s.assignable?.length && (
+          <button className="primary" onClick={() => open('assignPages')}>
+            Assign Pages
+          </button>
+        )}
       </Heading>
+      {s.me.role === 'Team Leader' && !s.assignable?.length && (
+        <div className="hint">
+          Ask the Head to add staff and assign you Pages in your team.
+        </div>
+      )}
       <div className="cards">
-        {staffOf(s, selected).map((u) => {
+        {roster.map((u) => {
           const hasOpening = selected
             ? u.openPages.includes(selected)
             : u.openPages.length > 0
@@ -92,6 +110,11 @@ export function Team({ s, selected, open }) {
                   : u.pages.map((k) => page(s, k)).join(' • ') ||
                     'No Page access'}
               </small>
+              {s.me.role === 'Team Leader' && u.role === 'Staff' && (
+                <button onClick={() => open('assignPages', u.id)}>
+                  Edit Page access
+                </button>
+              )}
               {u.role !== 'Head' ? (
                 <>
                   <div className="row between">
@@ -155,6 +178,49 @@ export function Team({ s, selected, open }) {
           )
         })}
       </div>
+      {s.me.role !== 'Staff' && (
+        <Panel
+          title="Team performance · Last 30 days"
+          action={
+            <small>{selected ? page(s, selected) : 'All visible Pages'}</small>
+          }
+        >
+          <div className="scroll">
+            <table aria-label="30-day team performance">
+              <thead>
+                <tr>
+                  <th>Team member</th>
+                  <th>Meetings attended</th>
+                  <th>Paying clients</th>
+                  <th>Paid sales</th>
+                  <th>Verified revenue</th>
+                </tr>
+              </thead>
+              <tbody>
+                {teamReport(s)
+                  .filter(
+                    ({ user, attended, sales }) =>
+                      roster.includes(user) || attended || sales,
+                  )
+                  .map(({ user, attended, buyers, sales, revenue }) => (
+                    <tr key={user.id}>
+                      <td>{user.name}</td>
+                      <td>{attended}</td>
+                      <td>{buyers}</td>
+                      <td>{sales}</td>
+                      <td>{money(revenue)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <small className="report-note">
+            Includes today in Manila. Meetings count toward the host. Verified
+            payments count toward the seller by payment date. A repeat sale adds
+            revenue and a sale while the client counts once per seller.
+          </small>
+        </Panel>
+      )}
     </>
   )
 }
@@ -238,8 +304,64 @@ function Breaks({ user }) {
     </>
   )
 }
+function AssignPages({ s, which, save }) {
+  const [user, choose] = useState(which || s.assignable?.[0]?.id)
+  const staff = s.assignable?.find((v) => v.id === user)
+  if (!staff) return <Empty>Staff member no longer available</Empty>
+  return (
+    <Form
+      saveLabel="Save Page access"
+      onSave={(_, form) =>
+        save({
+          action: 'assignPages',
+          user,
+          expected: form.getAll('expected'),
+          pages: form.getAll('pages'),
+        })
+      }
+    >
+      <Field label="Staff member">
+        <select value={user} onChange={(e) => choose(e.target.value)}>
+          {s.assignable.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <PageGrants key={user} staff={staff} pages={s.pages} />
+      <small>
+        Only your Pages are shown. Other assignments stay unchanged. Removing
+        access can reassign meetings.
+      </small>
+    </Form>
+  )
+}
+function PageGrants({ staff, pages }) {
+  const [initial] = useState(staff.pages)
+  return (
+    <>
+      {initial.map((id) => (
+        <input type="hidden" key={id} name="expected" value={id} />
+      ))}
+      {pages.map((p) => (
+        <label key={p.id} className="checkline">
+          <input
+            type="checkbox"
+            name="pages"
+            value={p.id}
+            defaultChecked={initial.includes(p.id)}
+          />{' '}
+          {p.name}
+        </label>
+      ))}
+    </>
+  )
+}
 export function TeamForm({ s, kind, which, save }) {
   const u = s.users.find((v) => v.id === which)
+  const [team, setTeam] = useState(u?.team || s.pages[0]?.team || 'Sales')
+  if (kind === 'assignPages') return <AssignPages {...{ s, which, save }} />
   if (which && !u) return <Empty>Team member no longer accessible</Empty>
   if (kind === 'suspend')
     return (
@@ -365,28 +487,44 @@ export function TeamForm({ s, kind, which, save }) {
         <Field label="Role">
           <select name="role" defaultValue={u?.role}>
             <option>Staff</option>
-            <option>Team Leader</option>
+            <option value="Team Leader">Team Leader (Manager)</option>
           </select>
         </Field>
         <Field
           label="Team"
           name="team"
-          defaultValue={u?.team || 'Sales'}
+          list="team-names"
+          value={team}
+          onChange={(e) => setTeam(e.target.value)}
           required
         />
       </div>
+      <datalist id="team-names">
+        {[...new Set(s.pages.map((p) => p.team))].map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       <b>Assigned Pages</b>
-      {s.pages.map((p) => (
-        <label key={p.id}>
-          <input
-            type="checkbox"
-            name="pages"
-            defaultChecked={u?.pages.includes(p.id)}
-            value={p.id}
-          />{' '}
-          {p.name} · {p.team}
-        </label>
-      ))}
+      <small>
+        Team Leaders can assign their Pages to staff on the same team. Leave
+        staff Pages blank to delegate assignment.
+      </small>
+      {s.pages
+        .filter((p) => p.team === team.trim())
+        .map((p) => (
+          <label key={p.id}>
+            <input
+              type="checkbox"
+              name="pages"
+              defaultChecked={u?.pages.includes(p.id)}
+              value={p.id}
+            />{' '}
+            {p.name} · {p.team}
+          </label>
+        ))}
+      {!s.pages.some((p) => p.team === team.trim()) && (
+        <small>No Pages for this team yet. Add one in Settings.</small>
+      )}
       <small>
         Use the same verified email in Supabase Auth when you go live.
       </small>
