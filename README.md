@@ -67,9 +67,31 @@ Run `node --import tsx --test --test-concurrency=1 tests/access.test.js tests/sh
 
 ### Vercel
 
-Import this folder as a Vite project with Node 22.14+ or compatible Node 24. Build with `npm run build`, output folder `dist`, and deploy [api/desk.js](api/desk.js) as the Node API. Set `PUBLIC_URL` to the HTTPS origin without a path and set a strong random `CRON_SECRET`. The [Vercel cron configuration](vercel.json) runs once a minute and requires a plan supporting that frequency. If necessary, replace it with an equivalent scheduled authenticated GET to `/api/desk?op=tick` using the [cron bearer secret](https://vercel.com/docs/cron-jobs/manage-cron-jobs). Only one scheduler should drive a workspace. The local SQLite demo already runs one every 30 seconds.
+Import this folder as a Vite project with Node 22.14+ or compatible Node 24. Build with `npm run build`, output folder `dist`, and deploy [api/desk.js](api/desk.js) as the Node API. Set `PUBLIC_URL` to the HTTPS origin without a path and set a strong random `CRON_SECRET`. Keep deployment preview and production credentials separate.
 
-Keep deployment preview and production credentials separate. The frontend alone cannot run the app. Check Settings for the last scheduler tick. A gap longer than 110 seconds skips outstanding reminder occurrences and old message arrivals. Confirmed future appointments stay visible. Pending offers that expire are evaluated for current coverage. Stale work is never sent as a catch-up batch.
+#### Schedule reminders and follow-ups
+
+[Vercel Hobby limits cron jobs to once a day](https://vercel.com/docs/cron-jobs/usage-and-pricing), so [vercel.json](vercel.json) leaves scheduling to an external service. After hosted setup, configure **one** scheduler to send an HTTPS GET to `/api/desk?op=tick` every minute with the header `Authorization: Bearer <CRON_SECRET>`. The local SQLite demo already runs its own scheduler every 30 seconds.
+
+For [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart), enable `pg_cron` and `pg_net` on the operations database only. In [Vault](https://supabase.com/docs/guides/database/vault), save the production `PUBLIC_URL` as `marketista_origin` and the matching `CRON_SECRET` as `marketista_cron_secret`. Restrict database access to trusted users because [pg_net temporarily queues the authorization header](https://supabase.com/docs/guides/functions/schedule-functions). Run the following in the SQL editor once the production workspace is ready.
+
+```sql
+select cron.schedule('marketista-tick', '* * * * *', $job$
+  select net.http_get(
+    url := rtrim(origin.decrypted_secret, '/') || '/api/desk?op=tick',
+    headers := jsonb_build_object('Authorization', 'Bearer ' || token.decrypted_secret),
+    timeout_milliseconds := 55000
+  )
+  from vault.decrypted_secrets as origin
+  cross join vault.decrypted_secrets as token
+  where origin.name = 'marketista_origin'
+    and origin.decrypted_secret like 'https://%'
+    and token.name = 'marketista_cron_secret'
+    and token.decrypted_secret <> '';
+$job$);
+```
+
+Verify that **Settings → System health** shows the last scheduler check advancing every minute. A gap longer than 110 seconds skips outstanding reminder occurrences and old message arrivals. Confirmed future appointments stay visible. Pending offers that expire are evaluated for current coverage. Stale work is never sent as a catch-up batch. To disable the job, run `select cron.unschedule('marketista-tick');` in the same database.
 
 ### Facebook
 

@@ -1,5 +1,4 @@
 {
   "rewrites": [{ "source": "/book", "destination": "/index.html" }],
-  "crons": [{ "path": "/api/desk?op=tick", "schedule": "* * * * *" }],
   "functions": { "api/desk.js": { "maxDuration": 60 } }
 }
