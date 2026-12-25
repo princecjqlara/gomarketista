@@ -17,7 +17,6 @@ import {
   available,
   active,
   money,
-  stageOf,
   salesStages,
   clientStages,
   firstConfirmations,
@@ -201,7 +200,7 @@ function Stat({ title, icon: Icon, data, prior, i }) {
     </div>
   )
 }
-export default function Overview({ s, open, go, selected }) {
+export default function Overview({ s, open, go, selected, rows }) {
   const [range, setRange] = useState(7)
   const dates = period(range * 2),
     days = dates.slice(range)
@@ -239,7 +238,7 @@ export default function Overview({ s, open, go, selected }) {
     .filter((b) => active(b) && b.end > Date.now())
     .sort((a, b) => a.start - b.start)
   const stages = [...salesStages, ...clientStages]
-  const counts = s.leads.map((l) => stageOf(s, l))
+  const counts = rows.map((row) => row.stage)
   const totals = stages.map(
     (stage) => counts.filter((value) => value === stage).length,
   )

@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { initial, contact } from '../server/seed.js'
+import { pipelineRows } from '../src/deadlines.js'
 import {
   at,
   dateKey,
@@ -326,6 +327,80 @@ test('30-day team results respect Manila midnight, sellers, unique clients and r
     rows.find((row) => row.user === leader),
     { user: leader, attended: 1, sales: 0, buyers: 0, revenue: 0 },
   )
+})
+test('payment deadlines are scoped to the sale, validate Manila dates and respect ownership and review', async (t) => {
+  const { s, l, staff, call, now } = fixture(t)
+  const setDue = (paymentDue, rev = l.rev) => ({
+    action: 'profile',
+    rev,
+    paymentDue,
+  })
+  const row = (time = now) => pipelineRows(s, time)[0]
+  assert.equal(row().unpaid, false)
+  assert.equal(row().deadlines.length, 0)
+  await assert.rejects(call(s.users[3], setDue(dateKey(now))), { status: 403 })
+  await assert.rejects(call(staff, setDue('2026-02-31')), { status: 400 })
+  const cmd = setDue(dateKey(now))
+  await call(staff, cmd)
+  await assert.rejects(call(staff, cmd), { status: 409 })
+  assert.equal(row().unpaid, true)
+  const midnight = at(dateKey(now)) + day
+  assert.equal(row(midnight - 1).deadlines[0].bucket, 1)
+  assert.equal(row(midnight).deadlines[0].bucket, 0)
+  await call(staff, setDue(''))
+  assert.equal(row().deadlines.length, 0)
+  await call(staff, setDue(dateKey(now - day)))
+  const r = { lead: l.id, state: 'Pending', paidAt: now }
+  s.payments.push(r)
+  assert.equal(row().review, true)
+  assert.equal(row().unpaid, false)
+  assert.equal(row().deadlines.length, 0)
+  await assert.rejects(call(staff, setDue('')), { status: 409 })
+  r.state = 'Rejected'
+  assert.equal(row().deadlines[0].bucket, 0)
+  r.state = 'Verified'
+  assert.equal(row().paid, true)
+  assert.equal(row().deadlines.length, 0)
+  r.state = 'Reversed'
+  assert.equal(row().unpaid, true)
+  await call(staff, { action: 'cycle', reason: 'Next package', rev: l.rev })
+  assert.equal(l.pastCycles[0].paymentDue, dateKey(now - day))
+  assert.equal(l.paymentDue, undefined)
+  assert.equal(row().unpaid, false)
+})
+test('offer deadlines expire at the exact time and a renewal does not imply an unpaid bill', (t) => {
+  const { s, l, now } = fixture(t)
+  const today = at(dateKey(now))
+  s.bookings.push({ lead: l.id, status: 'Pending', deadline: now + minute })
+  s.payments.push({ lead: l.id, state: 'Verified' })
+  l.terms = [{ cycle: 1, start: today - 30 * day, end: today }]
+  const row = (time) => pipelineRows(s, time)[0]
+  assert.equal(row(now).unpaid, false)
+  assert.deepEqual(
+    row(now).deadlines.map((d) => [d.type, d.bucket]),
+    [
+      ['Renewal', 1],
+      ['Offer', 1],
+    ],
+  )
+  assert.equal(row(now + minute).deadlines[0].type, 'Offer')
+  assert.equal(row(now + minute).deadlines[0].bucket, 0)
+  s.bookings = []
+  for (const [days, bucket] of [
+    [-1, 0],
+    [0, 1],
+    [1, 2],
+    [3, 2],
+    [4, 3],
+    [7, 3],
+    [8, 4],
+  ]) {
+    l.terms[0].end = today + days * day
+    assert.equal(row(now).deadlines[0].bucket, bucket)
+  }
+  l.cycle = 2
+  s.payments.push({ lead: l.id, cycle: 2, state: 'Verified' })
+  assert.equal(row(now).deadlines.length, 0)
 })
 function change(t) {
   const f = fixture(t),

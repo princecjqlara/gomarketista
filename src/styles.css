@@ -951,13 +951,292 @@ textarea {
   padding: 14px 22px 18px;
   border-top: 1px solid var(--border);
 }
-.pipeline-switch button[aria-pressed='true'] {
-  background: var(--soft);
-  color: #583bc2;
-  border-color: #d7ceff;
+.deadline-map {
+  padding: 16px 20px 19px;
 }
-.pipeline-switch b {
+.deadline-map h2 svg {
+  color: var(--brand);
+}
+.heat-grid {
+  display: grid;
+  grid-template-columns: 96px repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.tone-0 {
+  --ink: #85162b;
+  --heat: #ff8b9c;
+}
+.tone-1 {
+  --ink: #7a3408;
+  --heat: #ffb47a;
+}
+.tone-2 {
+  --ink: #795007;
+  --heat: #ffdc81;
+}
+.tone-3 {
+  --ink: #245495;
+  --heat: #a8d1ff;
+}
+.tone-4 {
+  --ink: #16694f;
+  --heat: #8de3c3;
+}
+.heat-label {
+  color: var(--ink);
+  text-align: center;
+  font-weight: 600;
+  padding-block: 2px;
+}
+.heat-cell {
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
+  font-weight: 660;
+  background: color-mix(in srgb, var(--heat) var(--density), white);
+  color: var(--ink);
+  border: 0;
+  min-height: 32px;
+  border-radius: 6px;
+  padding: 3px;
+}
+.heat-cell:disabled {
+  opacity: 1;
+  color: #767d91;
+  font-weight: 450;
+  background: #f4f5fa;
+}
+.heat-cell:not(:disabled):hover,
+.heat-cell[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--heat) 48%, white);
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.pipe-list {
+  overflow: hidden;
+}
+.pipe-tools,
+.pipe-foot {
+  padding: 12px 18px;
+}
+.pipe-tabs {
+  gap: 4px;
+}
+.pipe-tabs button {
+  border: none;
+  padding: 7px 10px;
+  gap: 6px;
+  color: #5e6378;
+}
+.pipe-tabs button[aria-pressed='true'] {
+  background: var(--soft);
+  color: #5734bf;
+}
+.pipe-tabs b {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.pipe-scope {
+  padding: 0 18px 12px;
+}
+.pipe-scope button {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 5px 10px;
+}
+.pipe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(122px, 1fr) minmax(
+      95px,
+      0.9fr
+    ) minmax(138px, 1.25fr) minmax(0, 1fr) 15px;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 20px;
+  border: 0;
+  border-top: 1px solid #edf0f6;
+  border-radius: 0;
+  text-align: left;
+  white-space: normal;
+  font-size: 13px;
+}
+.pipe-columns {
+  background: #f9fafe;
+  color: #646a81;
+  font-size: 12px;
+  font-weight: 560;
+  padding-block: 9px;
+}
+.pipe-row:hover {
+  background: #f8f7ff;
+}
+.pipe-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -3px;
+}
+.pipe-contact,
+.pipe-contact > span:last-child {
+  min-width: 0;
+}
+.pipe-contact b,
+.pipe-contact small,
+.pipe-owner {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pipe-contact b {
+  color: #222741;
+  font-size: 13.5px;
+}
+.pipe-row small {
+  font-weight: 430;
+  color: #686f87;
+}
+.pipe-owner {
+  font-weight: 480;
+}
+.pipe-row > svg {
+  color: #898fa4;
+}
+.pipe-payment {
+  color: #777e96;
+  font-size: 12px;
+}
+.pipe-payment .waiting {
+  color: #6e46b5;
+}
+.pipe-payment .outstanding {
+  color: #994207;
+}
+.pipe-payment .settled {
+  color: #117154;
+}
+.pipe-service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.pipe-service progress {
+  width: 38px;
+  height: 6px;
+  accent-color: #178563;
+}
+.pipe-service small {
+  font-size: 11px;
+}
+.pipe-dates {
+  display: grid;
+  gap: 6px;
+}
+.due-line {
+  display: block;
+  padding-left: 9px;
+  border-left: 3px solid var(--heat);
+  color: var(--ink);
+  font-size: 12px;
+}
+.pipe-foot {
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.pipe-foot button {
+  padding: 6px;
+  min-width: 32px;
+  min-height: 32px;
+}
+.pipe-foot select,
+.pipe-tools select {
+  padding-block: 7px;
+  font-size: 12px;
+}
+@media (max-width: 1040px) {
+  .pipe-grid {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 760px) {
+  .deadline-map {
+    padding: 14px 12px;
+  }
+  .heat-grid {
+    grid-template-columns: 69px repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    font-size: 11px;
+  }
+  .heat-label {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+  .heat-cell {
+    min-height: 35px;
+    font-size: 13px;
+  }
+  .pipe-columns {
+    display: none;
+  }
+  .pipe-tools,
+  .pipe-foot {
+    padding: 10px 12px;
+  }
+  .pipe-tabs button {
+    padding: 5px 7px;
+    font-size: 12px;
+    min-height: 33px;
+  }
+  .pipe-grid.pipe-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 14px;
+  }
+  .pipe-row > svg {
+    display: none;
+  }
+  .pipe-row > .badge {
+    justify-self: end;
+  }
+  .pipe-dates {
+    grid-row: 2 / span 2;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .pipe-owner {
+    font-size: 12px;
+    color: #626881;
+  }
+  .pipe-owner::before {
+    content: 'Owner · ';
+  }
+  .pipe-payment {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pipe-foot .row {
+    gap: 6px;
+  }
+}
+@media (max-width: 395px) {
+  .heat-grid {
+    grid-template-columns: 61px repeat(5, minmax(0, 1fr));
+    gap: 3px;
+    font-size: 10px;
+  }
+  .heat-label {
+    font-size: 9px;
+  }
+  .pipe-contact .avatar {
+    display: none;
+  }
+  .pipe-foot {
+    justify-content: center;
+  }
 }
 .service-progress {
   display: grid;
@@ -970,40 +1249,6 @@ textarea {
   height: 7px;
   border-radius: 6px;
   accent-color: #159d81;
-}
-.kanban {
-  display: flex;
-  gap: 16px;
-  overflow: auto;
-  min-height: 480px;
-  height: calc(100dvh - 269px);
-  padding-bottom: 16px;
-}
-.kanban section {
-  min-width: 234px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.kanban section > .row {
-  margin-bottom: 12px;
-  position: sticky;
-  top: 0;
-  background: #f7f8fc;
-  padding-block: 9px;
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  margin-bottom: 10px;
-  gap: 10px;
-  white-space: normal;
-  padding: 15px;
-  width: 100%;
-}
-.tile > span {
-  font-weight: 450;
 }
 .inbox {
   display: grid;

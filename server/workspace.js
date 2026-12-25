@@ -505,6 +505,33 @@ export async function action(s, db, u, x, embedding, prepared, newId) {
       'This record has changed. Reopen the profile for the latest details.',
       409,
     )
+    if (x.paymentDue !== undefined && x.paymentDue !== (l.paymentDue || '')) {
+      const due = x.paymentDue
+      check(
+        due === '' ||
+          (typeof due === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(due) &&
+            Number.isFinite(at(due)) &&
+            dateKey(at(due)) === due),
+        'Enter a valid payment date.',
+        400,
+      )
+      check(
+        !paymentHold(s, l),
+        'This sale already has a verified or pending payment.',
+        409,
+      )
+      if (due) l.paymentDue = due
+      else delete l.paymentDue
+      l.history.unshift({
+        at: now,
+        by: u.name,
+        text:
+          'Sale ' +
+          cycleOf(l) +
+          (due ? ' · Payment due ' + due : ' · Payment deadline cleared'),
+      })
+    }
     if (x.owner !== undefined && u.role !== 'Staff') {
       check(
         !active(current(s, l)),

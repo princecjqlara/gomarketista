@@ -73,6 +73,7 @@ export function startCycle(s, l, u, x, now) {
     closed: now,
     by: u.name,
     lost: l.lost,
+    paymentDue: l.paymentDue,
     answers: { ...l.answers },
     sources: { ...l.sources },
     scores: { ...l.scores },
@@ -98,6 +99,7 @@ export function startCycle(s, l, u, x, now) {
   l.lost = ''
   l.jobs = []
   for (const k of [
+    'paymentDue',
     'viewed',
     'interaction',
     'resumed',

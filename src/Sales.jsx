@@ -1,12 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import {
-  Plus,
-  Search,
-  Send,
-  ChevronRight,
-  Link2,
-  ExternalLink,
-} from 'lucide-react'
+import { Plus, Search, Send, Link2, ExternalLink } from 'lucide-react'
 import {
   fields,
   clock,
@@ -16,8 +9,6 @@ import {
   fmt,
   active,
   stageOf,
-  salesStages,
-  clientStages,
   clientStatus,
   termDays,
   cycleOf,
@@ -116,17 +107,8 @@ function ServiceProgress({ status }) {
     </div>
   )
 }
-export function Sales({
-  s,
-  go,
-  open,
-  run,
-  selectedLead,
-  select,
-  pipeline = false,
-}) {
+export function Sales({ s, open, run, selectedLead, select }) {
   const [q, search] = useState(''),
-    [view, setView] = useState('All stages'),
     [filter, setFilter] = useState('All'),
     [test, simulate] = useState(false)
   const [text, type] = useState(''),
@@ -167,103 +149,12 @@ export function Sales({
   )
   const title = (
     <Heading
-      title={pipeline ? 'Pipeline' : 'Inbox'}
+      title="Inbox"
       sub={list.length + ' leads across your selected Pages'}
     >
       {bar}
     </Heading>
   )
-  if (pipeline) {
-    const now = Date.now()
-    const rows = list.map((l) => {
-      const status = clientStatus(s, l, now)
-      return { l, status, stage: stageOf(s, l, now, status) }
-    })
-    const clients = rows.filter((r) => r.status.stage)
-    const renewals = clients.filter(
-      (r) => r.status.dueSoon && !r.status.needsStart,
-    )
-    const showing =
-      view === 'Renewals' ? renewals : view === 'Clients' ? clients : rows
-    const stages =
-      view === 'All stages'
-        ? [...salesStages, ...clientStages, 'Lost']
-        : clientStages
-    return (
-      <>
-        {title}
-        <div className="row wrap pipeline-switch">
-          {Object.entries({
-            'All stages': rows,
-            Clients: clients,
-            Renewals: renewals,
-          }).map(([label, entries]) => (
-            <button
-              key={label}
-              aria-pressed={view === label}
-              onClick={() => setView(label)}
-            >
-              {label} <b>{entries.length}</b>
-            </button>
-          ))}
-          <small>
-            {view === 'Renewals'
-              ? 'Due in the next 7 days or overdue'
-              : 'Open a client card to manage service and renewals.'}
-          </small>
-        </div>
-        {view === 'Renewals' && !showing.length ? (
-          <Empty>No renewals due in the next 7 days or overdue</Empty>
-        ) : (
-          <div className="kanban">
-            {stages.map((stage, i) => {
-              const group = showing.filter((r) => r.stage === stage)
-              if (view === 'Renewals' && !group.length) return null
-              if (view !== 'All stages')
-                group.sort(
-                  (a, b) =>
-                    (a.status.latest?.end || 0) - (b.status.latest?.end || 0),
-                )
-              return (
-                <section key={stage}>
-                  <div className="row">
-                    <i className={'dot c' + (i % 4)} />
-                    <b>{stage}</b>
-                    <Badge tone="grey">{group.length}</Badge>
-                  </div>
-                  {group.map(({ l, status }) => (
-                    <button
-                      className="panel tile"
-                      key={l.id}
-                      onClick={() =>
-                        status.stage ? open('profile', l.id) : go('Inbox', l.id)
-                      }
-                    >
-                      <div className="row">
-                        <Avatar name={l.name} />
-                        <b>{l.name}</b>
-                      </div>
-                      <span>{l.answers.business || page(s, l.page)}</span>
-                      <small>
-                        {status.stage
-                          ? page(s, l.page) + ' · Sale ' + cycleOf(l)
-                          : interest(l) + ' · ' + short(l.created)}
-                      </small>
-                      <ServiceProgress status={status} />
-                      <div className="row between">
-                        <small>{member(s, l.owner)}</small>
-                        <ChevronRight size={15} />
-                      </div>
-                    </button>
-                  ))}
-                </section>
-              )
-            })}
-          </div>
-        )}
-      </>
-    )
-  }
   const meet = s.bookings.find((b) => b.lead === l?.id)
   return (
     <>
@@ -618,6 +509,19 @@ export function LeadForms({
           </small>
         </div>
       </div>
+      {!paidOrPending && (
+        <Field label="Payment due · Manila (optional)">
+          <input
+            type="date"
+            name="paymentDue"
+            defaultValue={l.paymentDue || ''}
+          />
+          <small>
+            Set the agreed payment date for this sale. Leave blank if no payment
+            is due.
+          </small>
+        </Field>
+      )}
       {status.stage && (
         <div className="pack">
           <div className="row between wrap">
@@ -704,18 +608,18 @@ export function LeadForms({
                 : 'New sale open · Submit a receipt to renew'}
             </small>
           )}
-          <div className="row wrap">
-            <button type="button" onClick={() => go('Inbox', l.id)}>
-              Open inbox
-            </button>
-            {!paidOrPending && (
-              <button type="button" onClick={() => open('pay', l.id)}>
-                Submit receipt
-              </button>
-            )}
-          </div>
         </div>
       )}
+      <div className="row wrap">
+        <button type="button" onClick={() => go('Inbox', l.id)}>
+          Open inbox
+        </button>
+        {!paidOrPending && (
+          <button type="button" onClick={() => open('pay', l.id)}>
+            Submit receipt
+          </button>
+        )}
+      </div>
       {l.waitlist && (
         <div className="hint">
           Waiting list · {short(l.waitlist.time)} {clock(l.waitlist.time)} ·{' '}

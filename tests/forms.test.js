@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { createElement } from 'react'
+import { dateKey, day } from '../shared.js'
 import { JSDOM } from 'jsdom'
 const dom = new JSDOM('<!DOCTYPE html><body></body>', {
   url: 'http://localhost/',
@@ -268,4 +269,50 @@ test('Team Leader assigns a Page to unassigned staff and the client tracker acti
   } finally {
     sessionStorage.removeItem('profile')
   }
+})
+test('Pipeline pages, searches, saves a due date and filters overdue contacts before pagination', async () => {
+  const { transaction, id } = await import('../server/store.js')
+  const { contact, pageDefaults } = await import('../server/seed.js')
+  await transaction((s) => {
+    s.pages.push(pageDefaults('tracking', 'Tracking Page'))
+    for (let i = 0; i < 13; i++) {
+      const l = contact(
+        id(),
+        'tracking',
+        'Pipeline test ' + String(i).padStart(2, '0'),
+        Date.now() - i * 1000,
+        id,
+      )
+      if (i === 12) l.paymentDue = dateKey(Date.now() - day)
+      s.leads.push(l)
+    }
+  })
+  render(createElement(App))
+  await btn('Pipeline')
+  change('Filter Facebook Page', 'tracking')
+  await screen.findByText('1–10 of 13')
+  assert.ok(screen.getByText('Pipeline test 12'))
+  await btn('Next page')
+  assert.ok(screen.getByText('11–13 of 13'))
+  assert.ok(screen.getByRole('button', { name: 'Next page' }).disabled)
+  change('Contacts per page', '25')
+  assert.ok(screen.getByText('1–13 of 13'))
+  change('Contacts per page', '10')
+  await btn('Next page')
+  change('Search pipeline', 'Pipeline test 00')
+  assert.ok(screen.getByText('1–1 of 1'))
+  fireEvent.click(screen.getByText('Pipeline test 00'))
+  change(/Payment due · Manila/, dateKey(Date.now() - 2 * day))
+  await btn('Save changes')
+  await waitFor(() => assert.ok(!screen.queryByRole('dialog')))
+  change('Search pipeline', '')
+  await btn('Payments · Overdue · 2')
+  assert.ok(screen.getByText('1–2 of 2'))
+  assert.ok(screen.getByText('Payment · 2d overdue'))
+  await btn('Clear deadline filter')
+  await btn('Unpaid 2')
+  assert.ok(screen.getByText('1–2 of 2'))
+  change('Pipeline stage', 'Lost')
+  await btn('Clear filters')
+  assert.ok(screen.getByText('1–10 of 13'))
 })

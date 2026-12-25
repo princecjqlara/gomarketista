@@ -33,8 +33,9 @@ import {
   meetingTasks,
   attentionReason,
   permitsReview,
-  clientStatus,
 } from '../shared.js'
+import { pipelineRows } from './deadlines.js'
+import Pipeline from './Pipeline'
 import Overview from './Overview'
 import { Sales, Calendar, LeadForms, Meeting } from './Sales'
 import { Payments, Team, TeamForm, Ads, MoneyForm } from './Admin'
@@ -293,7 +294,8 @@ export function Workspace(props) {
     payments: state.payments.filter(match),
     spend: state.spend.filter(match),
   }
-  const context = { ...props, s }
+  const rows = pipelineRows(s)
+  const context = { ...props, s, rows }
   const tasks = meetingTasks(s.bookings).map((b) => ({
     title: lead(s, b.lead).name,
     sub:
@@ -317,8 +319,18 @@ export function Workspace(props) {
       type: 'review',
       id: r.id,
     })
-  for (const l of s.leads) {
-    const status = clientStatus(s, l)
+  for (const { l, status, deadlines } of rows) {
+    const payment = deadlines.find((d) => d.type === 'Payment' && d.bucket <= 1)
+    if (payment)
+      tasks.push({
+        title: l.name,
+        sub:
+          payment.days < 0
+            ? 'Payment overdue · ' + short(payment.time)
+            : 'Payment due today',
+        type: 'profile',
+        id: l.id,
+      })
     if (status.needsStart || status.dueSoon)
       tasks.push({
         title: l.name,
@@ -436,12 +448,10 @@ export function Workspace(props) {
           {error && <div className="error">{error}</div>}
           {screen === 'Overview' ? (
             <Overview {...context} />
-          ) : screen === 'Inbox' || screen === 'Pipeline' ? (
-            <Sales
-              key={screen + selected}
-              pipeline={screen === 'Pipeline'}
-              {...context}
-            />
+          ) : screen === 'Pipeline' ? (
+            <Pipeline key={selected} {...context} />
+          ) : screen === 'Inbox' ? (
+            <Sales key={selected} {...context} />
           ) : screen === 'Calendar' ? (
             <Calendar {...context} />
           ) : screen === 'Payments' ? (
@@ -519,7 +529,7 @@ export function Workspace(props) {
               {tasks.map((t) => (
                 <button
                   className="task"
-                  key={t.id}
+                  key={t.type + ':' + t.id + ':' + t.sub}
                   onClick={() => open(t.type, t.id)}
                 >
                   {t.title}
