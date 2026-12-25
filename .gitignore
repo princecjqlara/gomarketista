@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.marketista/
+.env*
+!.env.example
+.vercel/
+*.log
+Marketista-source.zip
+*.sqlite*
